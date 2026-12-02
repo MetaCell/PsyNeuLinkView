@@ -32,7 +32,7 @@ Don't build inside an iCloud-synced folder such as `~/Documents`. The output is 
 synced folders add file attributes that make `codesign` fail.
 
 CI (`.github/workflows/macos-app.yml`) runs on every pull request and release, once on Apple
-Silicon (`macos-14`) and once on Intel (`macos-15-intel`). Each run builds with the same two
+Silicon (`macos-15`) and once on Intel (`macos-15-intel`). Each run builds with the same two
 scripts on a fresh runner, installs the app from the `.dmg` into
 `/Applications`, and runs the smoke test (`e2e/`). Releases get the `.dmg` attached only if the
 test passed.
