@@ -21,6 +21,7 @@ import {
   changeView,
   setResults,
   setSpinner,
+  setServerStatus,
   updateModel,
   setInputData,
   setModelTree,
@@ -32,6 +33,7 @@ import {
 } from '../../redux/actions/general';
 
 import vars from '../../assets/styles/variables';
+const appStates = require('../../../nodeConstants').appStates;
 
 const {
   listItemActiveBg,
@@ -149,6 +151,7 @@ class Layout extends React.Component {
 
   setServerStarted = (data) => {
     setTimeout(() => this.props.initLoggablesAndDefaults(data[PNLLoggables], data[PNLDefaults]));
+    this.props.setServerStatus(appStates.SERVER_STARTED);
     this.props.setSpinner(false);
   }
 
@@ -233,6 +236,7 @@ function mapDispatchToProps (dispatch) {
     setInputData: (inputData) => dispatch(setInputData(inputData)),
     setModelTree: (modelTree) => dispatch(setModelTree(modelTree)),
     setSpinner: (spinnerEnabled) => dispatch(setSpinner(spinnerEnabled)),
+    setServerStatus: (serverStatus) => dispatch(setServerStatus(serverStatus)),
     setDependenciesFound: (dependenciesFound) => dispatch(setDependenciesFound(dependenciesFound)),
     setCondaEnvSelection: (condaEnvSelection) => dispatch(setCondaEnvSelection(condaEnvSelection)),
     setShowRunModalDialog: (showRunModalDialog) => dispatch(setShowRunModalDialog(showRunModalDialog)),

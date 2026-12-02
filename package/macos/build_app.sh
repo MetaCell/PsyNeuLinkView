@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds PsyNeuLinkViewer.app (Apple Silicon) with the Python environment inside, and a .dmg.
+# Builds "PsyNeuLink Viewer.app" (Apple Silicon) with the Python environment inside, and a .dmg.
 #
 # Run after `yarn install` and package/macos/build_python_env.sh.
 # Output: $PSNLV_BUILD_DIR/PsyNeuLinkViewer-<version>-arm64.dmg
@@ -10,14 +10,15 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
+ASSETS="$HERE/assets"
 BUILD="${PSNLV_BUILD_DIR:-${TMPDIR:-/tmp}/psyneulinkviewer-build}"
 PYTHON_BUNDLE="$BUILD/python"
-APP_NAME="PsyNeuLinkViewer"
+APP_NAME="PsyNeuLink Viewer"
 VERSION="$(node -p "require('$ROOT/package.json').version")"
 ELECTRON_VERSION="$(node -p "require('$ROOT/node_modules/electron/package.json').version")"
 STAGE="$BUILD/stage"
 APP="$BUILD/app/$APP_NAME-darwin-arm64/$APP_NAME.app"
-DMG="$BUILD/$APP_NAME-$VERSION-arm64.dmg"
+DMG="$BUILD/PsyNeuLinkViewer-$VERSION-arm64.dmg"
 
 if [[ ! -x "$PYTHON_BUNDLE/bin/python3" ]]; then
     echo "Missing $PYTHON_BUNDLE. Run package/macos/build_python_env.sh first." >&2
@@ -59,6 +60,8 @@ rm -rf "$BUILD/app"
     --out="$BUILD/app" --overwrite \
     --app-bundle-id=us.metacell.psyneulinkviewer \
     --app-version="$VERSION" \
+    --app-category-type=public.app-category.education \
+    --icon="$ASSETS/PsyNeuLinkViewer.icns" \
     --extra-resource="$PYTHON_BUNDLE" \
     --ignore='^/yarn\.lock$'
 
@@ -70,12 +73,25 @@ codesign --force --deep --sign - "$APP"
 codesign --verify --deep --strict "$APP"
 
 echo "### Creating $DMG"
-DMG_STAGE="$BUILD/dmg"
-rm -rf "$DMG_STAGE" "$DMG"
-mkdir -p "$DMG_STAGE"
-cp -R "$APP" "$DMG_STAGE/"
-ln -s /Applications "$DMG_STAGE/Applications"
-hdiutil create -volname "PsyNeuLink Viewer" -srcfolder "$DMG_STAGE" -ov -format ULMO "$DMG"
-rm -rf "$DMG_STAGE"
+# appdmg lays out the window (background with the drag arrow, icon positions) without needing
+# Finder. Positions must match assets/make_dmg_background.py.
+SPEC="$BUILD/dmg-spec.json"
+rm -f "$DMG"
+node -e '
+const [app, assets, spec] = process.argv.slice(1);
+require("fs").writeFileSync(spec, JSON.stringify({
+  title: "PsyNeuLink Viewer",
+  icon: assets + "/PsyNeuLinkViewer.icns",
+  background: assets + "/dmg-background.png",
+  "icon-size": 128,
+  window: { size: { width: 660, height: 420 } },
+  format: "ULMO",
+  contents: [
+    { x: 170, y: 200, type: "file", path: app },
+    { x: 490, y: 200, type: "link", path: "/Applications" },
+  ],
+}, null, 2));
+' "$APP" "$ASSETS" "$SPEC"
+"$ROOT/node_modules/.bin/appdmg" "$SPEC" "$DMG"
 
 echo "### Done: $DMG ($(du -h "$DMG" | cut -f1))"

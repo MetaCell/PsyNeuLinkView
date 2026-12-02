@@ -328,7 +328,10 @@ app.on('before-quit', async (event) => {
 app.on("activate", () => {
   // On macOS it's common to re-create a window in the app when the
   // dock icon is clicked and there are no other windows open.
-  app.dock.setIcon(path.join(__dirname, 'logo.png'));
+  if (isDev) {
+    // Packaged builds use the app bundle's icon (package/macos/assets/PsyNeuLinkViewer.icns).
+    app.dock.setIcon(path.join(__dirname, 'logo.png'));
+  }
   app.dock.bounce();
   if (BrowserWindow.getAllWindows().length === 0) {
     createWindow();
@@ -379,6 +382,14 @@ async function checkDependenciesAndStartServer() {
           }, (error) => {
             win.webContents.send("fromRPC", {type: rpcMessages.BACKEND_ERROR, payload: error});
           });
+        } else {
+          // Without this the startup spinner would run forever.
+          win.webContents.send("fromRPC", {type: rpcMessages.BACKEND_ERROR, payload: {
+            message: 'PsyNeuLink could not be started',
+            stack: 'The Python backend of the viewer stopped before it was ready. Details are in ' +
+              'psyneulinkviewer.log in your home folder. If another copy of the viewer is open, ' +
+              'quit it and try again.'
+          }});
         }
         break;
       default:

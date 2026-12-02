@@ -142,7 +142,7 @@ const psyneulinkHandlerFactory = (function(){
                 }
 
                 if (this.serverProc) {
-                    return;
+                    return true;   // already running
                 }
                 const serverScript = resolve(__dirname, "../../server/rpc_server.py");
                 if (this.usesBundledPython()) {
@@ -153,7 +153,8 @@ const psyneulinkHandlerFactory = (function(){
                         stdio: ["pipe", "pipe", "pipe"],
                     });
                 } else {
-                    const pythonServer = "python " + serverScript;
+                    // Quoted: the app lives in "/Applications/PsyNeuLink Viewer.app".
+                    const pythonServer = "python " + quote(serverScript);
                     this.serverProc = spawnCommand(pythonServer, [], { condaEnv: this.condaEnv, isWin: os.platform() === "win32" });
                 }
                 let serverExited = false;
