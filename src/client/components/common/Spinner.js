@@ -44,7 +44,7 @@ export const Spinner = ({ getMenuItems }) => {
                 Starting PsyNeuLink…
               </Typography>
               <Typography variant="body2" sx={{ mt: 0.5, color: "rgba(255, 255, 255, 0.8)" }}>
-                This can take up to a minute the first time the viewer is opened.
+                The first time the viewer is opened this can take a few minutes; after that, about half a minute.
               </Typography>
             </>
           ) : (

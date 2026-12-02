@@ -8,11 +8,15 @@
 
    Not sure which you have? Apple menu → About This Mac: "Chip: Apple M…" is Apple Silicon, "Processor: Intel" is Intel.
 2. Open it and drag **PsyNeuLink Viewer** into **Applications**.
-3. Open PsyNeuLink Viewer from Applications or Launchpad. The first start takes 20–30 seconds while PsyNeuLink loads.
+3. Open PsyNeuLink Viewer from Applications or Launchpad.
 
 Everything the viewer needs, including Python and PsyNeuLink, is inside the app. You don't need conda, Terminal or an internet connection. To uninstall, drag the app to the Trash.
 
-**Until the app is signed by MetaCell**, macOS may refuse to open it the first time ("Apple could not verify…"). If it does, open **System Settings → Privacy & Security**, scroll down to **Security** and click **Open Anyway**.
+The first start takes a few minutes while PsyNeuLink sets itself up; after that it starts in about half a minute.
+
+**Until the app is signed by MetaCell**, macOS refuses to open it the first time ("“PsyNeuLink Viewer” cannot be opened…"). Click **Cancel**, not Move to Bin, then:
+- **macOS 15 or later:** open **System Settings → Privacy & Security**, scroll down to **Security** and click **Open Anyway**.
+- **macOS 14 or earlier:** Control-click (right-click) the app in Applications, choose **Open**, then **Open** again.
 
 ## Manual installation in a custom conda environment
 

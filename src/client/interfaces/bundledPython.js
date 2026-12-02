@@ -36,6 +36,10 @@ const getBundledPythonEnv = () => {
         PATH: path.join(home, 'bin') + path.delimiter + (process.env.PATH || ''),
         PYTHONNOUSERSITE: '1',
         PYTHONDONTWRITEBYTECODE: '1',
+        // conda sets these when an env is activated; we run the env without activating it.
+        // Without them fontconfig fails ("Cannot load default config file").
+        FONTCONFIG_PATH: path.join(home, 'etc', 'fonts'),
+        FONTCONFIG_FILE: 'fonts.conf',
     };
 };
 
