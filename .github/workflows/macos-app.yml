@@ -1,0 +1,77 @@
+name: macOS app
+
+# Builds the one-click macOS app (#181), installs it from the .dmg on a clean Mac the way a user
+# would, and runs the smoke test (e2e/smoke.spec.ts) against the installed app.
+# Releases get the .dmg attached only if the smoke test passed.
+on:
+  pull_request:
+  release:
+    types:
+      - created
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: macos-14   # Apple Silicon; a fresh VM for every run
+    timeout-minutes: 60
+    env:
+      PSNLV_BUILD_DIR: ${{ github.workspace }}/../psnlv-build
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 18.19
+    - uses: mamba-org/setup-micromamba@v2
+      with:
+        environment-name: build-tools
+        create-args: conda-pack
+        init-shell: bash
+
+    - name: install dependencies
+      run: yarn install --frozen-lockfile
+
+    - name: build bundled Python environment (from package/macos/locks)
+      shell: bash -el {0}
+      run: package/macos/build_python_env.sh
+
+    - name: build app and dmg
+      run: package/macos/build_app.sh
+
+    - name: install from the dmg into /Applications
+      run: |
+        DMG=$(ls "$PSNLV_BUILD_DIR"/PsyNeuLinkViewer-*-arm64.dmg)
+        echo "DMG=$DMG" >> "$GITHUB_ENV"
+        MNT=$(hdiutil attach -nobrowse -readonly "$DMG" | awk -F'\t' '/\/Volumes\//{print $NF}')
+        cp -R "$MNT/PsyNeuLink Viewer.app" /Applications/
+        hdiutil detach "$MNT"
+        codesign --verify --deep --strict "/Applications/PsyNeuLink Viewer.app"
+        du -sh "$DMG" "/Applications/PsyNeuLink Viewer.app"
+
+    - name: smoke test the installed app
+      env:
+        PSNLV_APP: /Applications/PsyNeuLink Viewer.app
+      run: yarn test:e2e
+
+    - name: upload smoke test report
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: smoke-test-report
+        path: |
+          e2e-report
+          e2e-results
+          ~/psyneulinkviewer.log
+        retention-days: 14
+
+    - name: upload dmg
+      uses: actions/upload-artifact@v4
+      with:
+        name: PsyNeuLinkViewer-macos-arm64
+        path: ${{ env.DMG }}
+        retention-days: 7
+
+    - name: attach dmg to the release
+      if: github.event_name == 'release'
+      uses: softprops/action-gh-release@v2
+      with:
+        files: ${{ env.DMG }}
