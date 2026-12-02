@@ -28,7 +28,7 @@ jobs:
     timeout-minutes: 60
     env:
       PSNLV_ARCH: ${{ matrix.arch }}
-      PSNLV_BUILD_DIR: ${{ github.workspace }}/../psnlv-build
+      PSNLV_BUILD_DIR: ${{ runner.temp }}/psnlv-build   # absolute: upload-artifact rejects paths with ".."
     steps:
     - uses: actions/checkout@v4
     - uses: actions/setup-node@v4
@@ -62,8 +62,10 @@ jobs:
 
     # Releases and manual runs also test "Select Conda Environment" (e2e/conda-override.spec.ts)
     # against a conda env with a supported PsyNeuLink, installed the way a researcher would.
-    - name: install Miniconda and a PsyNeuLink env (releases and manual runs)
-      if: github.event_name != 'pull_request'
+    # TEMPORARY (PR #183): runs on pull requests too, so the full release set of tests shows on the
+    # PR. After merging, restore releases and manual runs only by putting back:
+    #   if: github.event_name != 'pull_request'
+    - name: install Miniconda and a PsyNeuLink env (TEMPORARY - every run, including PRs)
       run: |
         curl -fsSL -o "$RUNNER_TEMP/miniconda.sh" https://repo.anaconda.com/miniconda/Miniconda3-latest-${{ matrix.miniconda }}.sh
         bash "$RUNNER_TEMP/miniconda.sh" -b -p "$HOME/miniconda3"
