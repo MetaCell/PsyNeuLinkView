@@ -55,3 +55,6 @@ package/.eggs
 psyneulinkviewer-darwin-x64/
 package/psyneulinkviewer/__pycache__
 package/__pycache__
+# Playwright end-to-end test output
+/e2e-report/
+/e2e-results/

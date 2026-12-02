@@ -102,7 +102,8 @@
     "package:snap": "electron-installer-snap --src psyneulinkviewer-linux-x64/ --dest installers/ --arch x64",
     "package:flatpak": "electron-installer-flatpak --src psyneulinkviewer-linux-x64/ --dest installers/ --arch x64",
     "package:linux": "yarn run package:ubuntu && yarn run package:redhat && yarn run package:snap && yarn run package:flatpak",
-    "package": "yarn run build && yarn run package:win && yarn run package:linux && yarn run package:osx"
+    "package": "yarn run build && yarn run package:win && yarn run package:linux && yarn run package:osx",
+    "test:e2e": "playwright test"
   },
   "eslintConfig": {
     "extends": [
@@ -123,6 +124,7 @@
     ]
   },
   "devDependencies": {
+    "@playwright/test": "1.49.1",
     "assert": "^2.0.0",
     "concurrently": "^5.2.0",
     "electron": "^19.0.0",
