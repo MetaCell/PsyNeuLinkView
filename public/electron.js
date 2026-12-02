@@ -309,6 +309,22 @@ app.on('close', () => {
   psyneulinkHandler.stopServer();
 });
 
+// Stop the Python server before the app exits (including Cmd+Q on macOS), so it doesn't keep
+// running in the background holding port 50051.
+let serverShutDown = false;
+app.on('before-quit', async (event) => {
+  if (serverShutDown) {
+    return;
+  }
+  event.preventDefault();
+  try {
+    await psyneulinkHandler.shutdownServer();
+  } finally {
+    serverShutDown = true;
+    app.quit();
+  }
+});
+
 app.on("activate", () => {
   // On macOS it's common to re-create a window in the app when the
   // dock icon is clicked and there are no other windows open.

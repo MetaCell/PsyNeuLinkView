@@ -1,5 +1,7 @@
 const os = require('os');
+const { spawn } = require("child_process");
 const { resolve } = require("path");
+const bundledPython = require("./bundledPython");
 const sleep = require("./utils").sleep;
 const logOutput = require("./utils").logOutput;
 const killProcess = require("./utils").killProcess;
@@ -12,12 +14,28 @@ const rpcAPIMessageTypes = require("../../nodeConstants").rpcAPIMessageTypes;
 
 const environments = require("../../nodeConstants").environments;
 
+// Name of the active conda environment, or "" if conda isn't available (e.g. an app opened
+// from Finder gets a minimal PATH without conda).
+const detectActiveCondaEnv = () => {
+    const line = executeSyncCommand('conda info').split("\n").find((item) => item.includes("active environment"));
+    return line ? line.split(":")[1].trim() : "";
+};
+
+const quote = (arg) => `"${arg.replace(/(["\\$`])/g, '\\$1')}"`;
+
 const psyneulinkHandlerFactory = (function(){
     function PsyneulinkHandler() {
-        this.condaEnv = executeSyncCommand('conda info').split("\n").filter((item) => { return item.includes("active environment") })[0].split(":")[1].trim();
+        // Python bundled inside the macOS app, if any. It is used unless the user picks a conda
+        // environment from the "Select Conda Environment" menu.
+        this.bundledPython = bundledPython.getBundledPython();
+        this.condaEnv = this.bundledPython ? "" : detectActiveCondaEnv();
         // this.serverProc = null;
         this.psyneulinkInstalled = false;
         this.environment = parseArguments(process.argv)['--mode'] || environments.PROD;
+
+        this.usesBundledPython = () => {
+            return Boolean(this.bundledPython) && !this.condaEnv;
+        }
 
         this.isPsyneulinkInstalled = () => {
             const pipPsyneuLink = this.runSyncCommand("pip show psyneulink");
@@ -26,7 +44,11 @@ const psyneulinkHandlerFactory = (function(){
         }
 
         this.getCondaEnvs = async () => {
-            const condaEnvList = await this.runSyncCommand("conda env list");
+            const condaEnvList = await executeSyncCommand("conda env list");
+            if (!condaEnvList.includes("# conda environments")) {
+                // conda isn't installed or isn't on PATH
+                return [];
+            }
             const allEnvs = condaEnvList.split("\n").slice(2, -1).filter(
                 (item) => { return item !== "" }).map(
                     (item) => { return item.split(" ")[0] });
@@ -43,23 +65,39 @@ const psyneulinkHandlerFactory = (function(){
             return env;
         }
 
-        this.runCommand = async (command) => {
+        // Runs a `pip ...` or `python ...` command in the Python the viewer is using.
+        this.wrapCommand = (command) => {
             if (this.condaEnv) {
-                command = `conda run -n ${this.condaEnv} ${command}`;
+                return `conda run -n ${this.condaEnv} ${command}`;
             }
-            const result = await executeCommand(command);
+            if (this.usesBundledPython()) {
+                if (command.startsWith("pip ")) {
+                    return `${quote(this.bundledPython)} -m ${command}`;
+                }
+                if (command.startsWith("python ")) {
+                    return `${quote(this.bundledPython)} ${command.slice("python ".length)}`;
+                }
+            }
+            return command;
+        }
+
+        this.runCommand = async (command) => {
+            const result = await executeCommand(this.wrapCommand(command));
             return result;
         }
 
         this.runSyncCommand = (command) => {
-            if (this.condaEnv) {
-                command = `conda run -n ${this.condaEnv} ${command}`;
-            }
-            const result = executeSyncCommand(command);
+            const result = executeSyncCommand(this.wrapCommand(command));
             return result;
         }
 
         this.installViewerDependencies = () => {
+            if (this.usesBundledPython()) {
+                // The bundled environment already contains everything, and the app bundle
+                // must not be modified at runtime.
+                logOutput(Date.now() + " INFO: Using the bundled Python environment at " + this.bundledPython + "\n", true);
+                return true;
+            }
             try {
                 // TODO: the below will be removed in favour of the pip packaging, since this entire step will
                 // be removed and redbaron and graphviz will be installed as part of the pip install
@@ -106,10 +144,31 @@ const psyneulinkHandlerFactory = (function(){
                 if (this.serverProc) {
                     return;
                 }
-                const pythonServer = "python " + resolve(__dirname, "../../server/rpc_server.py");
-                this.serverProc =  spawnCommand(pythonServer, [], { condaEnv: this.condaEnv, isWin: os.platform() === "win32" });
+                const serverScript = resolve(__dirname, "../../server/rpc_server.py");
+                if (this.usesBundledPython()) {
+                    // No shell, so paths with spaces work.
+                    this.serverProc = spawn(this.bundledPython, ["-u", serverScript], {
+                        env: bundledPython.getBundledPythonEnv(),
+                        detached: true,
+                        stdio: ["pipe", "pipe", "pipe"],
+                    });
+                } else {
+                    const pythonServer = "python " + serverScript;
+                    this.serverProc = spawnCommand(pythonServer, [], { condaEnv: this.condaEnv, isWin: os.platform() === "win32" });
+                }
+                let serverExited = false;
+                this.serverProc.on('exit', (code) => {
+                    serverExited = true;
+                    logOutput(Date.now() + " INFO: Python RPC server exited with code " + code + "\n", true);
+                    this.serverProc = null;
+                });
                 let serverStarted = false;
                 while (!serverStarted) {
+                    if (serverExited) {
+                        // e.g. port 50051 already in use, or the environment is broken
+                        logOutput(Date.now() + " ERROR: Python RPC server stopped before it was ready\n", true);
+                        return false;
+                    }
                     const buffer = this.serverProc.stdout.read();
                     if (buffer !== null && buffer.toString().includes("### PsyNeuLinkViewer Server UP ###")) {
                         serverStarted = true;
@@ -146,6 +205,28 @@ const psyneulinkHandlerFactory = (function(){
                 }, (error) => {
                     console.error(error);
                 });
+                return true;
+            } catch (error) {
+                logOutput(Date.now() + " ERROR: " + error + "\n", true);
+                return false
+            }
+        }
+
+        // Called when the app quits: ask the server to stop, and kill it if it is still running
+        // shortly after, so no Python process outlives the app (it would hold port 50051 and
+        // keep files in the app bundle open).
+        this.shutdownServer = async () => {
+            const proc = this.serverProc;
+            if (!proc || typeof proc === 'string') {
+                return true;
+            }
+            try {
+                await this.stopServer();
+                await sleep(1000);
+                if (this.serverProc === proc && proc.exitCode === null) {
+                    killProcess(proc.pid);
+                    proc.kill('SIGKILL');
+                }
                 return true;
             } catch (error) {
                 logOutput(Date.now() + " ERROR: " + error + "\n", true);
