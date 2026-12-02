@@ -14,8 +14,36 @@ const rpcAPIMessageTypes = require("../../nodeConstants").rpcAPIMessageTypes;
 
 const environments = require("../../nodeConstants").environments;
 
-// Name of the active conda environment, or "" if conda isn't available (e.g. an app opened
-// from Finder gets a minimal PATH without conda).
+// An app opened from Finder or the Dock gets a minimal PATH without conda, so the
+// "Select Conda Environment" menu would find nothing. If conda isn't on PATH, look in the usual
+// install locations and add the first one found.
+const ensureCondaOnPath = () => {
+    const fs = require('fs');
+    const path = require('path');
+    const dirs = (process.env.PATH || '').split(path.delimiter);
+    if (dirs.some((d) => d && fs.existsSync(path.join(d, 'conda')))) {
+        return;
+    }
+    const home = os.homedir();
+    const bases = [
+        process.env.CONDA_EXE ? path.dirname(path.dirname(process.env.CONDA_EXE)) : null,
+        ...['miniconda3', 'anaconda3', 'miniforge3', 'mambaforge', 'opt/miniconda3', 'opt/anaconda3']
+            .map((d) => path.join(home, d)),
+        '/opt/miniconda3', '/opt/anaconda3', '/opt/miniforge3',
+        '/opt/homebrew/Caskroom/miniconda/base', '/opt/homebrew/Caskroom/miniforge/base',
+        '/usr/local/Caskroom/miniconda/base', '/usr/local/Caskroom/miniforge/base',
+    ].filter(Boolean);
+    for (const base of bases) {
+        const condabin = path.join(base, 'condabin');
+        if (fs.existsSync(path.join(condabin, 'conda'))) {
+            process.env.PATH = condabin + path.delimiter + (process.env.PATH || '');
+            return;
+        }
+    }
+};
+ensureCondaOnPath();
+
+// Name of the active conda environment, or "" if conda isn't available.
 const detectActiveCondaEnv = () => {
     const line = executeSyncCommand('conda info').split("\n").find((item) => item.includes("active environment"));
     return line ? line.split(":")[1].trim() : "";
@@ -141,9 +169,16 @@ const psyneulinkHandlerFactory = (function(){
                     return true;
                 }
 
+                if (this.serverProc && this.stopRequested) {
+                    // e.g. switching conda environment: wait for the old server to exit first.
+                    for (let i = 0; i < 20 && this.serverProc; i++) {
+                        await sleep(500);
+                    }
+                }
                 if (this.serverProc) {
                     return true;   // already running
                 }
+                this.stopRequested = false;
                 const serverScript = resolve(__dirname, "../../server/rpc_server.py");
                 if (this.usesBundledPython()) {
                     // No shell, so paths with spaces work.
@@ -201,6 +236,9 @@ const psyneulinkHandlerFactory = (function(){
 
         this.stopServer = async () => {
             try {
+                if (this.serverProc && typeof this.serverProc !== 'string') {
+                    this.stopRequested = true;
+                }
                 grpcClient.stopServer(undefined, () => {
                     console.log('Server closed');
                 }, (error) => {
