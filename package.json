@@ -16,7 +16,7 @@
     "@metacell/geppetto-meta-client": "1.2.8",
     "@metacell/geppetto-meta-core": "1.2.8",
     "@metacell/geppetto-meta-ui": "1.2.8",
-    "@metacell/meta-diagram": "file:.yalc/@metacell/meta-diagram",
+    "@metacell/meta-diagram": "0.3.2",
     "@mui/icons-material": "^5.8.4",
     "@mui/lab": "^5.0.0-alpha.103",
     "@mui/material": "^5.8.4",
