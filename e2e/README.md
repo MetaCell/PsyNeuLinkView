@@ -17,8 +17,12 @@ can switch the app from its bundled Python to a conda environment, even when con
 `PATH` (as when the app is opened from Finder). It runs only when `PSNLV_CONDA_ENV` is set; see
 the comment at the top of that file.
 
-CI runs the smoke test on a fresh macOS runner for every pull request and release
-(`.github/workflows/macos-app.yml`), against the app installed from the `.dmg`.
+CI (`.github/workflows/macos-app.yml`) runs these against the app installed from the `.dmg`, on
+a fresh macOS runner:
+- **the smoke test** on every pull request, release and manual run
+- **the conda override test** on releases and manual runs. The workflow installs Miniconda in
+  `~/miniconda3` and creates a `psnl015` environment from `package/macos/environment.yml`, which
+  adds about 3–5 minutes.
 
 ## Run it
 
