@@ -14,6 +14,9 @@ dependencies:
   # psyneulink 0.15.3.0 needs packaging<25. Installing it with conda keeps pip from
   # overwriting conda-managed files, which would stop conda-pack from packing the env.
   - packaging<25
+  # From conda-forge: PyPI has no Intel macOS wheel for its current version, so pip would try to
+  # compile it, and a clean Mac has no compiler.
+  - argon2-cffi-bindings
   - pip:
       # Pinned to the version that was current at app release 0.0.8 (Jan 2025).
       - psyneulink==0.15.3.0

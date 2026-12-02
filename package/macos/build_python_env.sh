@@ -4,7 +4,10 @@
 #   build_python_env.sh                 build exactly the versions in locks/ (normal builds, CI)
 #   build_python_env.sh --update-lock   resolve environment.yml again and rewrite locks/
 #
-# Output: $PSNLV_BUILD_DIR/python  (a relocatable conda env, copied into
+# PSNLV_ARCH=arm64|x64 picks Apple Silicon or Intel (default: this Mac's). Building x64 on an
+# Apple Silicon Mac needs Rosetta, because the env's Intel Python has to run.
+#
+# Output: $PSNLV_BUILD_DIR/<arch>/python  (a relocatable conda env, copied into
 #         "PsyNeuLink Viewer.app/Contents/Resources/python" by build_app.sh)
 #
 # Needs micromamba on PATH, or MICROMAMBA pointing at it, plus conda-pack.
@@ -16,24 +19,37 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 BUILD="${PSNLV_BUILD_DIR:-${TMPDIR:-/tmp}/psyneulinkviewer-build}"
 MICROMAMBA="${MICROMAMBA:-micromamba}"
-ENV_PREFIX="$BUILD/env"
-OUT="$BUILD/python"
-CONDA_LOCK="$HERE/locks/conda-osx-arm64.lock"
-PIP_LOCK="$HERE/locks/pip-osx-arm64.lock"
+HOST_ARCH="$(uname -m | sed 's/x86_64/x64/')"
+ARCH="${PSNLV_ARCH:-$HOST_ARCH}"
+case "$ARCH" in
+    arm64) PLATFORM=osx-arm64 ;;
+    x64)   PLATFORM=osx-64 ;;
+    *) echo "PSNLV_ARCH must be arm64 or x64, not '$ARCH'" >&2; exit 1 ;;
+esac
+ENV_PREFIX="$BUILD/env-$ARCH"
+OUT="$BUILD/$ARCH/python"   # must be named "python": the app looks for Contents/Resources/python
+CONDA_LOCK="$HERE/locks/conda-$PLATFORM.lock"
+PIP_LOCK="$HERE/locks/pip-$PLATFORM.lock"
 
 export MAMBA_ROOT_PREFIX="${MAMBA_ROOT_PREFIX:-$BUILD/mamba}"
+export CONDA_SUBDIR="$PLATFORM"   # lets an Apple Silicon Mac create the Intel env (needs Rosetta)
 
-if [[ "$(uname -s)" != "Darwin" || "$(uname -m)" != "arm64" ]]; then
-    echo "This script builds the Apple Silicon (arm64) environment and must run on an arm64 Mac." >&2
+if [[ "$(uname -s)" != "Darwin" ]]; then
+    echo "This script builds the macOS environment and must run on a Mac." >&2
+    exit 1
+fi
+if [[ "$ARCH" == x64 && "$HOST_ARCH" == arm64 ]] && ! arch -x86_64 /usr/bin/true 2>/dev/null; then
+    echo "Building the Intel environment on Apple Silicon needs Rosetta" \
+         "(softwareupdate --install-rosetta --agree-to-license)." >&2
     exit 1
 fi
 
-rm -rf "$ENV_PREFIX" "$OUT" "$BUILD/python.tar.gz"
-mkdir -p "$BUILD"
+rm -rf "$ENV_PREFIX" "$OUT" "$BUILD/python-$ARCH.tar.gz"
+mkdir -p "$BUILD/$ARCH"
 
 if [[ "${1:-}" == "--update-lock" ]]; then
-    echo "### Resolving environment.yml"
-    "$MICROMAMBA" create -y -p "$ENV_PREFIX" -f "$HERE/environment.yml"
+    echo "### Resolving environment.yml for $PLATFORM"
+    "$MICROMAMBA" create -y -p "$ENV_PREFIX" --platform "$PLATFORM" -f "$HERE/environment.yml"
 
     echo "### Writing locks/"
     mkdir -p "$HERE/locks"
@@ -53,8 +69,8 @@ with open(sys.argv[1], "w") as f:
 print(f"{len(pins)} pip packages locked")
 PY
 else
-    echo "### Creating environment from locks/"
-    "$MICROMAMBA" create -y -p "$ENV_PREFIX" --file "$CONDA_LOCK"
+    echo "### Creating the $ARCH environment from locks/"
+    "$MICROMAMBA" create -y -p "$ENV_PREFIX" --platform "$PLATFORM" --file "$CONDA_LOCK"
     "$ENV_PREFIX/bin/python" -m pip install --no-deps --no-cache-dir -r "$PIP_LOCK"
 fi
 
@@ -66,9 +82,9 @@ echo "### Checking the environment"
 echo "### Packing a relocatable copy"
 # conda-pack makes the environment safe to move. The app runs it from inside the bundle
 # without running conda-unpack, so the bundle is never modified after install.
-conda-pack -p "$ENV_PREFIX" -o "$BUILD/python.tar.gz" -j -1 --ignore-editable-packages -q
+conda-pack -p "$ENV_PREFIX" -o "$BUILD/python-$ARCH.tar.gz" -j -1 --ignore-editable-packages -q
 mkdir -p "$OUT"
-tar -xzf "$BUILD/python.tar.gz" -C "$OUT"
+tar -xzf "$BUILD/python-$ARCH.tar.gz" -C "$OUT"
 rm -f "$OUT/bin/conda-unpack" "$OUT/bin/deactivate" "$OUT/bin/activate"
 
-echo "### Done: $OUT ($(du -sh "$OUT" | cut -f1))"
+echo "### Done ($ARCH): $OUT ($(du -sh "$OUT" | cut -f1))"

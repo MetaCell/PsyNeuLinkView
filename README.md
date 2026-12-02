@@ -1,20 +1,22 @@
 # Installing on macOS
 
-## Download the app (Apple Silicon Macs)
+## Download the app
 
-1. Download `PsyNeuLinkViewer-<version>-arm64.dmg` from the [latest release](https://github.com/MetaCell/PsyNeuLinkView/releases/latest).
+1. From the [latest release](https://github.com/MetaCell/PsyNeuLinkView/releases/latest), download:
+   - `PsyNeuLinkViewer-<version>-arm64.dmg` for Apple Silicon Macs (M1 or newer)
+   - `PsyNeuLinkViewer-<version>-x64.dmg` for Intel Macs
+
+   Not sure which you have? Apple menu → About This Mac: "Chip: Apple M…" is Apple Silicon, "Processor: Intel" is Intel.
 2. Open it and drag **PsyNeuLink Viewer** into **Applications**.
 3. Open PsyNeuLink Viewer from Applications or Launchpad. The first start takes 20–30 seconds while PsyNeuLink loads.
 
 Everything the viewer needs, including Python and PsyNeuLink, is inside the app. You don't need conda, Terminal or an internet connection. To uninstall, drag the app to the Trash.
 
-The app needs a Mac with Apple Silicon (M1 or newer). On Intel Macs, use the manual installation below.
-
 **Until the app is signed by MetaCell**, macOS may refuse to open it the first time ("Apple could not verify…"). If it does, open **System Settings → Privacy & Security**, scroll down to **Security** and click **Open Anyway**.
 
 ## Manual installation in a custom conda environment
 
-Use this on Intel Macs, or if you want the viewer to use your own conda environment and PsyNeuLink version. The app can also be switched to any conda environment from **PNL Settings → Select Conda Environment**.
+Use this if you want the viewer to use your own conda environment and PsyNeuLink version. The app can also be switched to any conda environment from **PNL Settings → Select Conda Environment**.
 
 - Download the script from <a href="https://raw.githubusercontent.com/MetaCell/PsyNeuLinkView/develop/package/scripts/mac_installer.sh" download>here</a>
 

@@ -1,8 +1,9 @@
 name: macOS app
 
-# Builds the one-click macOS app (#181), installs it from the .dmg on a clean Mac the way a user
-# would, and runs the smoke test (e2e/smoke.spec.ts) against the installed app.
-# Releases get the .dmg attached only if the smoke test passed.
+# Builds the one-click macOS app (#181) for Apple Silicon and for Intel, installs each from its
+# .dmg on a clean Mac of that kind the way a user would, and runs the smoke test
+# (e2e/smoke.spec.ts) against the installed app.
+# Releases get each .dmg attached only if its tests passed.
 on:
   pull_request:
   release:
@@ -12,9 +13,21 @@ on:
 
 jobs:
   build-and-test:
-    runs-on: macos-14   # Apple Silicon; a fresh VM for every run
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-14          # Apple Silicon
+            miniconda: MacOSX-arm64
+          - arch: x64
+            runner: macos-15-intel    # Intel
+            miniconda: MacOSX-x86_64
+    name: build-and-test (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}     # a fresh VM for every run
     timeout-minutes: 60
     env:
+      PSNLV_ARCH: ${{ matrix.arch }}
       PSNLV_BUILD_DIR: ${{ github.workspace }}/../psnlv-build
     steps:
     - uses: actions/checkout@v4
@@ -39,7 +52,7 @@ jobs:
 
     - name: install from the dmg into /Applications
       run: |
-        DMG=$(ls "$PSNLV_BUILD_DIR"/PsyNeuLinkViewer-*-arm64.dmg)
+        DMG=$(ls "$PSNLV_BUILD_DIR"/PsyNeuLinkViewer-*-"$PSNLV_ARCH".dmg)
         echo "DMG=$DMG" >> "$GITHUB_ENV"
         MNT=$(hdiutil attach -nobrowse -readonly "$DMG" | awk -F'\t' '/\/Volumes\//{print $NF}')
         cp -R "$MNT/PsyNeuLink Viewer.app" /Applications/
@@ -52,7 +65,7 @@ jobs:
     - name: install Miniconda and a PsyNeuLink env (releases and manual runs)
       if: github.event_name != 'pull_request'
       run: |
-        curl -fsSL -o "$RUNNER_TEMP/miniconda.sh" https://repo.anaconda.com/miniconda/Miniconda3-latest-MacOSX-arm64.sh
+        curl -fsSL -o "$RUNNER_TEMP/miniconda.sh" https://repo.anaconda.com/miniconda/Miniconda3-latest-${{ matrix.miniconda }}.sh
         bash "$RUNNER_TEMP/miniconda.sh" -b -p "$HOME/miniconda3"
         "$HOME/miniconda3/bin/conda" tos accept --override-channels \
           --channel https://repo.anaconda.com/pkgs/main --channel https://repo.anaconda.com/pkgs/r || true
@@ -68,7 +81,7 @@ jobs:
       if: always()
       uses: actions/upload-artifact@v4
       with:
-        name: smoke-test-report
+        name: smoke-test-report-${{ matrix.arch }}
         path: |
           e2e-report
           e2e-results
@@ -78,7 +91,7 @@ jobs:
     - name: upload dmg
       uses: actions/upload-artifact@v4
       with:
-        name: PsyNeuLinkViewer-macos-arm64
+        name: PsyNeuLinkViewer-macos-${{ matrix.arch }}
         path: ${{ env.DMG }}
         retention-days: 7
 

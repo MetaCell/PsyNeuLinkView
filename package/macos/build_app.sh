@@ -1,8 +1,10 @@
 #!/bin/bash
-# Builds "PsyNeuLink Viewer.app" (Apple Silicon) with the Python environment inside, and a .dmg.
+# Builds "PsyNeuLink Viewer.app" with the Python environment inside, and a .dmg.
 #
-# Run after `yarn install` and package/macos/build_python_env.sh.
-# Output: $PSNLV_BUILD_DIR/PsyNeuLinkViewer-<version>-arm64.dmg
+# Run after `yarn install` and package/macos/build_python_env.sh (same PSNLV_ARCH).
+# PSNLV_ARCH=arm64|x64 picks Apple Silicon or Intel (default: this Mac's). Either can be built
+# on either kind of Mac: this step doesn't run any of the app's code.
+# Output: $PSNLV_BUILD_DIR/PsyNeuLinkViewer-<version>-<arch>.dmg
 #
 # PSNLV_BUILD_DIR defaults to a folder in $TMPDIR. Keep it out of iCloud-synced folders such as
 # ~/Documents: synced folders add file attributes that codesign rejects.
@@ -12,16 +14,18 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 ASSETS="$HERE/assets"
 BUILD="${PSNLV_BUILD_DIR:-${TMPDIR:-/tmp}/psyneulinkviewer-build}"
-PYTHON_BUNDLE="$BUILD/python"
+ARCH="${PSNLV_ARCH:-$(uname -m | sed 's/x86_64/x64/')}"
+# Copied to Contents/Resources/python: the packager keeps the folder name, which must be "python".
+PYTHON_BUNDLE="$BUILD/$ARCH/python"
 APP_NAME="PsyNeuLink Viewer"
 VERSION="$(node -p "require('$ROOT/package.json').version")"
 ELECTRON_VERSION="$(node -p "require('$ROOT/node_modules/electron/package.json').version")"
 STAGE="$BUILD/stage"
-APP="$BUILD/app/$APP_NAME-darwin-arm64/$APP_NAME.app"
-DMG="$BUILD/PsyNeuLinkViewer-$VERSION-arm64.dmg"
+APP="$BUILD/app/$APP_NAME-darwin-$ARCH/$APP_NAME.app"
+DMG="$BUILD/PsyNeuLinkViewer-$VERSION-$ARCH.dmg"
 
 if [[ ! -x "$PYTHON_BUNDLE/bin/python3" ]]; then
-    echo "Missing $PYTHON_BUNDLE. Run package/macos/build_python_env.sh first." >&2
+    echo "Missing $PYTHON_BUNDLE. Run PSNLV_ARCH=$ARCH package/macos/build_python_env.sh first." >&2
     exit 1
 fi
 
@@ -52,10 +56,10 @@ require("fs").writeFileSync(process.argv[2], JSON.stringify(pkg, null, 2));
 ' "$ROOT/package.json" "$STAGE/package.json"
 (cd "$STAGE" && yarn install --production --pure-lockfile --non-interactive --silent)
 
-echo "### Packaging $APP_NAME $VERSION (arm64, Electron $ELECTRON_VERSION)"
-rm -rf "$BUILD/app"
+echo "### Packaging $APP_NAME $VERSION ($ARCH, Electron $ELECTRON_VERSION)"
+rm -rf "$BUILD/app/$APP_NAME-darwin-$ARCH"
 "$ROOT/node_modules/.bin/electron-packager" "$STAGE" "$APP_NAME" \
-    --platform=darwin --arch=arm64 \
+    --platform=darwin --arch="$ARCH" \
     --electron-version="$ELECTRON_VERSION" \
     --out="$BUILD/app" --overwrite \
     --app-bundle-id=us.metacell.psyneulinkviewer \
@@ -75,7 +79,7 @@ codesign --verify --deep --strict "$APP"
 echo "### Creating $DMG"
 # appdmg lays out the window (background with the drag arrow, icon positions) without needing
 # Finder. Positions must match assets/make_dmg_background.py.
-SPEC="$BUILD/dmg-spec.json"
+SPEC="$BUILD/dmg-spec-$ARCH.json"
 rm -f "$DMG"
 node -e '
 const [app, assets, spec] = process.argv.slice(1);
