@@ -12,6 +12,14 @@
 5. Opening `ex_pnl_model_learning.py` replaces the first model (mechanisms A–E, `comp1`).
 6. Quitting the app also stops the Python backend.
 
+`conda-override.spec.ts` is optional. It checks that **PNL Settings → Select Conda Environment**
+can switch the app from its bundled Python to a conda environment, even when conda isn't on
+`PATH` (as when the app is opened from Finder). It runs only when `PSNLV_CONDA_ENV` is set; see
+the comment at the top of that file.
+
+CI runs the smoke test on a fresh macOS runner for every pull request and release
+(`.github/workflows/macos-app.yml`), against the app installed from the `.dmg`.
+
 ## Run it
 
 Build the app first (see `package/macos/README.md`), then:

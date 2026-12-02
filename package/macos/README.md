@@ -13,24 +13,31 @@ Builds `PsyNeuLink Viewer.app` for Apple Silicon with its own Python environment
 ## Build
 
 ```bash
-package/macos/build_python_env.sh   # Python env from environment.yml, about 1 minute
+package/macos/build_python_env.sh   # Python env with the exact versions in locks/, about 1 minute
 package/macos/build_app.sh          # app + .dmg, about 2 minutes
 ```
 
 Output goes to `$PSNLV_BUILD_DIR`, by default `$TMPDIR/psyneulinkviewer-build`:
-`PsyNeuLinkViewer-<version>-arm64.dmg`, plus `conda-explicit.txt` and `pip-freeze.txt` with the
-exact package versions that went into it.
+`PsyNeuLinkViewer-<version>-arm64.dmg`.
+
+To change package versions (for example to upgrade PsyNeuLink), edit `environment.yml`, run
+`package/macos/build_python_env.sh --update-lock`, then test the app and commit the updated files
+in `locks/`.
 
 Don't build inside an iCloud-synced folder such as `~/Documents`. The output is several GB, and
 synced folders add file attributes that make `codesign` fail.
 
-The release workflow (`.github/workflows/release.yml`, job `build_mac_dmg`) runs the same two
-scripts and attaches the `.dmg` to the GitHub release.
+CI (`.github/workflows/macos-app.yml`) runs on every pull request and release. It builds with
+the same two scripts on a fresh Apple Silicon runner, installs the app from the `.dmg` into
+`/Applications`, and runs the smoke test (`e2e/`). Releases get the `.dmg` attached only if the
+test passed.
 
 ## How it works
 
 - **`environment.yml`** pins Python 3.11 and PsyNeuLink 0.15.3.0. llvmlite comes from conda-forge
   because its pip wheel fails to load inside a conda environment.
+- **`locks/`** holds the exact versions of every package (66 conda, 161 pip) resolved from
+  `environment.yml`, so every build ships the same environment.
 - **`build_python_env.sh`** creates the environment with micromamba and packs a relocatable copy with
   conda-pack. The app runs it in place, without `conda-unpack`, so the app bundle is never
   modified after install.
