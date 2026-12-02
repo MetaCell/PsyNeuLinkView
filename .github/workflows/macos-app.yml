@@ -28,8 +28,11 @@ jobs:
     timeout-minutes: 60
     env:
       PSNLV_ARCH: ${{ matrix.arch }}
-      PSNLV_BUILD_DIR: ${{ runner.temp }}/psnlv-build   # absolute: upload-artifact rejects paths with ".."
     steps:
+    # An absolute build folder: upload-artifact rejects paths containing "..". (The `runner`
+    # context isn't available in job-level env, so it's set here.)
+    - name: set build folder
+      run: echo "PSNLV_BUILD_DIR=$RUNNER_TEMP/psnlv-build" >> "$GITHUB_ENV"
     - uses: actions/checkout@v4
     - uses: actions/setup-node@v4
       with:
