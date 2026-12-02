@@ -1,23 +1,20 @@
-# Installing on MacOS
+# Installing on macOS
 
-## Use the installer file
+## Download the app (Apple Silicon Macs)
 
-Download the [installer](https://github.com/MetaCell/PsyNeuLinkView/releases/download/0.0.7/psyneu-installer-macos-latest.tar.gz) file, uncompress the archive, enter in the folder extracted and click on installer.app to execute the PsyNeuLinkViewer installation.
+1. Download `PsyNeuLinkViewer-<version>-arm64.dmg` from the [latest release](https://github.com/MetaCell/PsyNeuLinkView/releases/latest).
+2. Open it and drag **PsyNeuLink Viewer** into **Applications**.
+3. Open PsyNeuLink Viewer from Applications or Launchpad. The first start takes 20–30 seconds while PsyNeuLink loads.
 
-Note: The app is not signed through an Apple developer ID, so depending on the security settings of your machine you might need to instruct the Gatekeeper that the app you are trying to run is secure.
+Everything the viewer needs, including Python and PsyNeuLink, is inside the app. You don't need conda, Terminal or an internet connection. To uninstall, drag the app to the Trash.
 
-To do so:
+The app needs a Mac with Apple Silicon (M1 or newer). On Intel Macs, use the manual installation below.
 
-- On your Mac, choose Apple menu  > System Settings, then click Privacy & Security  in the sidebar. (You may need to scroll down.)
-- Go to Security, then click Open.
-- Click Open Anyway.
-- This button is available for about an hour after you try to open the app.
-- Enter your login password, then click OK.
+**Until the app is signed by MetaCell**, macOS may refuse to open it the first time ("Apple could not verify…"). If it does, open **System Settings → Privacy & Security**, scroll down to **Security** and click **Open Anyway**.
 
 ## Manual installation in a custom conda environment
 
-PsyNeuLinkViewer is an application built on top of Electron (and NodeJS) and python for what concern the simulation part, since is levering [PsyNeuLink](https://github.com/PrincetonUniversity/PsyNeuLink) at the backend level.
-We might want to run this installation for a specific conda environment, in that case the steps to follow are:
+Use this on Intel Macs, or if you want the viewer to use your own conda environment and PsyNeuLink version. The app can also be switched to any conda environment from **PNL Settings → Select Conda Environment**.
 
 - Download the script from <a href="https://raw.githubusercontent.com/MetaCell/PsyNeuLinkView/develop/package/scripts/mac_installer.sh" download>here</a>
 
@@ -39,6 +36,10 @@ conda activate psyneulinkview
 bash mac_installer.sh
 ```
 - Once finished, the script will create the terminal command psyneulinkviewer which can be used to launch the application, otherwise this will be present also in your desktop.
+
+## Building the macOS app
+
+See [package/macos/README.md](package/macos/README.md).
 
 # Installing on Linux
 
