@@ -54,3 +54,35 @@ jobs:
       if: startsWith(github.ref, 'refs/tags/')
       with:
         files: osx.tar.gz
+
+  # One-click macOS installer (#181): Apple Silicon .dmg with Python bundled inside.
+  # The build_on_mac job above still produces osx.tar.gz, which the older pip-based
+  # installer downloads, so both are released for now.
+  build_mac_dmg:
+    runs-on: macos-14   # Apple Silicon runner
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 18.19
+    - uses: mamba-org/setup-micromamba@v2
+      with:
+        environment-name: build-tools
+        create-args: conda-pack
+        init-shell: bash
+    - name: install dependencies
+      run: yarn install --frozen-lockfile
+    - name: build bundled Python environment
+      shell: bash -el {0}
+      env:
+        PSNLV_BUILD_DIR: ${{ runner.temp }}/psnlv-build
+      run: package/macos/build_python_env.sh
+    - name: build app and dmg
+      env:
+        PSNLV_BUILD_DIR: ${{ runner.temp }}/psnlv-build
+      run: package/macos/build_app.sh
+    - name: release
+      uses: softprops/action-gh-release@v2
+      if: startsWith(github.ref, 'refs/tags/')
+      with:
+        files: ${{ runner.temp }}/psnlv-build/PsyNeuLinkViewer-*-arm64.dmg
