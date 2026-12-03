@@ -49,6 +49,19 @@ const detectActiveCondaEnv = () => {
     return line ? line.split(":")[1].trim() : "";
 };
 
+// Stop a server process and everything it started. Servers are spawned detached, so each has its
+// own process group: killing the group also gets the Python process under `conda run`, which the
+// process-tree kill can miss.
+const killServerProcess = (proc) => {
+    try {
+        process.kill(-proc.pid, 'SIGKILL');
+    } catch (error) {
+        // group already gone
+    }
+    killProcess(proc.pid);
+    proc.kill('SIGKILL');
+};
+
 const quote = (arg) => `"${arg.replace(/(["\\$`])/g, '\\$1')}"`;
 
 const psyneulinkHandlerFactory = (function(){
@@ -179,8 +192,7 @@ const psyneulinkHandlerFactory = (function(){
                     const oldProc = this.serverProc;
                     if (oldProc && typeof oldProc !== 'string') {
                         logOutput(Date.now() + " INFO: Old Python RPC server still running, stopping it\n", true);
-                        killProcess(oldProc.pid);
-                        oldProc.kill('SIGKILL');
+                        killServerProcess(oldProc);
                         for (let i = 0; i < 20 && this.serverProc === oldProc; i++) {
                             await sleep(500);
                         }
@@ -281,8 +293,7 @@ const psyneulinkHandlerFactory = (function(){
                 await this.stopServer();
                 await sleep(1000);
                 if (this.serverProc === proc && proc.exitCode === null) {
-                    killProcess(proc.pid);
-                    proc.kill('SIGKILL');
+                    killServerProcess(proc);
                 }
                 return true;
             } catch (error) {
