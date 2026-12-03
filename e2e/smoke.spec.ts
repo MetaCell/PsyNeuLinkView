@@ -75,8 +75,10 @@ test.describe.serial('PsyNeuLink Viewer smoke test', () => {
     if (await wall.isVisible()) {
       await expect(wall).toContainText('Starting PsyNeuLink');
     }
-    await expect(wall).toBeHidden({ timeout: 120_000 });
-    expect(await portIsOpen(50051)).toBe(true);
+    // Wait for the backend itself: on a slow machine the overlay may not even be rendered yet
+    // when we first look, so "overlay hidden" alone isn't proof that startup finished.
+    await expect.poll(() => portIsOpen(50051), { timeout: 240_000, intervals: [1_000] }).toBe(true);
+    await expect(wall.first()).toBeHidden({ timeout: 120_000 });
     await expect(win.getByText('Build', { exact: true })).toBeVisible();
   });
 

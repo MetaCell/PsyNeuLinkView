@@ -61,7 +61,10 @@ test.describe.serial('Switching to a conda environment', () => {
     });
     await expect.poll(() => app.windows().some((w) => w.url().endsWith('index.html')), { timeout: 60_000 }).toBe(true);
     win = app.windows().find((w) => w.url().endsWith('index.html'))!;
-    await expect(win.locator('#pnl-wall')).toBeHidden({ timeout: 120_000 });
+    // Wait for the backend itself: on a slow machine the startup overlay may not be rendered yet
+    // when we first look, so "overlay hidden" alone isn't proof that startup finished.
+    await expect.poll(() => portIsOpen(50051), { timeout: 240_000, intervals: [1_000] }).toBe(true);
+    await expect(win.locator('#pnl-wall').first()).toBeHidden({ timeout: 120_000 });
   });
 
   test.afterAll(async () => {
@@ -70,7 +73,7 @@ test.describe.serial('Switching to a conda environment', () => {
   });
 
   test('starts on the bundled Python', async () => {
-    expect(serverCommand()).toContain('.app/Contents/Resources/python/bin/python3');
+    await expect.poll(serverCommand, { timeout: 30_000 }).toContain('.app/Contents/Resources/python/bin/python3');
   });
 
   test('lists conda environments and switches to the chosen one', async () => {
@@ -82,9 +85,10 @@ test.describe.serial('Switching to a conda environment', () => {
     await win.locator('[aria-haspopup="listbox"]').first().click();
     await win.getByRole('option', { name: CONDA_ENV, exact: true }).click();
     await win.getByRole('button', { name: 'Save conda environment' }).click();
-    await expect(win.locator('#pnl-wall')).toBeHidden({ timeout: 180_000 });
-    await expect.poll(serverCommand, { timeout: 60_000 }).toContain(`/envs/${CONDA_ENV}/`);
-    expect(await portIsOpen(50051)).toBe(true);
+    // The old server stops and one from the conda env starts; wait for the new one to be serving.
+    await expect.poll(serverCommand, { timeout: 240_000, intervals: [1_000] }).toContain(`/envs/${CONDA_ENV}/`);
+    await expect.poll(() => portIsOpen(50051), { timeout: 120_000, intervals: [1_000] }).toBe(true);
+    await expect(win.locator('#pnl-wall').first()).toBeHidden({ timeout: 120_000 });
   });
 
   test('loads a model with the conda environment', async () => {
