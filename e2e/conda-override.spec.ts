@@ -4,8 +4,9 @@
  *
  * Runs only when PSNLV_CONDA_ENV names a conda environment with a PsyNeuLink version the viewer
  * supports. Create one from package/macos/environment.yml
- * (`conda env create -n psnl015 -f package/macos/environment.yml`). PsyNeuLink 0.21 changed its
- * logging API and the viewer can't load models with it yet.
+ * (`conda env create -n psnl015 -f package/macos/environment.yml`). Don't use PsyNeuLink
+ * 0.19.1-0.21.0: their graph output is broken (fixed upstream in 0.21.1), so the diagram is
+ * empty. 0.21.1 needs the viewer fix in PR #184.
  *   PSNLV_APP=... PSNLV_CONDA_ENV=psnl015 yarn test:e2e conda-override
  * conda doesn't need to be on PATH: the app looks in the usual install locations, as it must
  * when opened from Finder.
