@@ -59,6 +59,11 @@ test.describe.serial('PsyNeuLink Viewer smoke test', () => {
       args: [`--user-data-dir=${path.join(work, 'userdata')}`],
       timeout: 60_000,
     });
+    // 60 s for each click or check on the app window. playwright.config.ts can't set this: its
+    // actionTimeout only reaches browser pages, not an Electron app's windows, which keep
+    // Playwright's 30 s default. Right after a first launch the window is busy loading its code
+    // (~5 s in an Intel VM, several times that on GitHub's Intel runners).
+    app.context().setDefaultTimeout(60_000);
     // A splash window opens first; the main window loads index.html.
     await expect.poll(() => app.windows().some((w) => w.url().endsWith('index.html')), { timeout: 60_000 }).toBe(true);
     win = app.windows().find((w) => w.url().endsWith('index.html'))!;
