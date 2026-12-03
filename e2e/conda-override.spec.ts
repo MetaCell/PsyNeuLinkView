@@ -39,12 +39,22 @@ const serverCommand = () => {
       .find((l) => l.includes('rpc_server.py') && !l.includes('conda run'))?.trim().split(/\s+/)[0];
     if (!pid) return '';
     return execSync(`lsof -a -p ${pid} -d txt -Fn`, { encoding: 'utf8' })
-      .split('\n').find((l) => l.startsWith('n') && /python/.test(l))?.slice(1) || '';
+      // Match the interpreter itself (".../bin/python3.11"), not other mapped files with "python"
+      // in their name, e.g. Rosetta's translation cache when an Intel build runs on Apple Silicon.
+      .split('\n').find((l) => l.startsWith('n') && /\/bin\/python[0-9.]*$/.test(l))?.slice(1) || '';
   } catch { return ''; }
+};
+
+// After force-killing a stuck app, also stop the Python backend it started (it runs detached), so
+// it doesn't hold port 50051 for the next test.
+const killBackends = () => {
+  try { execSync('pkill -9 -f "src/server/rpc_server.py"'); } catch { /* none running */ }
 };
 
 test.describe.serial('Switching to a conda environment', () => {
   let app: ElectronApplication;
+  let appPid: number | undefined;
+  let appClosed = false;
   let win: Page;
   let work: string;
 
@@ -59,6 +69,7 @@ test.describe.serial('Switching to a conda environment', () => {
       env: { HOME: os.homedir(), USER: os.userInfo().username, PATH: '/usr/bin:/bin:/usr/sbin:/sbin' },
       timeout: 60_000,
     });
+    appPid = app.process().pid;
     await expect.poll(() => app.windows().some((w) => w.url().endsWith('index.html')), { timeout: 60_000 }).toBe(true);
     win = app.windows().find((w) => w.url().endsWith('index.html'))!;
     // Wait for the backend itself: on a slow machine the startup overlay may not be rendered yet
@@ -68,7 +79,17 @@ test.describe.serial('Switching to a conda environment', () => {
   });
 
   test.afterAll(async () => {
-    if (app) await app.close().catch(() => undefined);
+    if (app && !appClosed) {
+      // Don't let a hung app block teardown: give it 30 s, then kill it.
+      const closed = await Promise.race([
+        app.close().then(() => true, () => true),
+        new Promise<boolean>((r) => setTimeout(() => r(false), 30_000)),
+      ]);
+      if (!closed && appPid) {
+        try { process.kill(appPid, 'SIGKILL'); } catch { /* already gone */ }
+        killBackends();
+      }
+    }
     if (work) fs.rmSync(work, { recursive: true, force: true });
   });
 
@@ -77,6 +98,9 @@ test.describe.serial('Switching to a conda environment', () => {
   });
 
   test('lists conda environments and switches to the chosen one', async () => {
+    // The first start of a conda env can be slow, e.g. under Rosetta, which translates every
+    // Intel binary the first time it runs.
+    test.setTimeout(10 * 60 * 1000);
     // What PNL Settings > Select Conda Environment does.
     await win.evaluate(() => {
       // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -86,7 +110,7 @@ test.describe.serial('Switching to a conda environment', () => {
     await win.getByRole('option', { name: CONDA_ENV, exact: true }).click();
     await win.getByRole('button', { name: 'Save conda environment' }).click();
     // The old server stops and one from the conda env starts; wait for the new one to be serving.
-    await expect.poll(serverCommand, { timeout: 240_000, intervals: [1_000] }).toContain(`/envs/${CONDA_ENV}/`);
+    await expect.poll(serverCommand, { timeout: 480_000, intervals: [1_000] }).toContain(`/envs/${CONDA_ENV}/`);
     await expect.poll(() => portIsOpen(50051), { timeout: 120_000, intervals: [1_000] }).toBe(true);
     await expect(win.locator('#pnl-wall').first()).toBeHidden({ timeout: 120_000 });
   });
@@ -100,7 +124,29 @@ test.describe.serial('Switching to a conda environment', () => {
   });
 
   test('quitting stops the conda backend too', async () => {
-    await app.close();
+    // Once on GitHub's Intel runner, quitting after a conda switch hung until the test timeout.
+    // If it takes over 90 s, record what is still running before failing, so the cause shows
+    // up in the CI log.
+    const electronPid = appPid;
+    const quit = await Promise.race([
+      app.close().then(() => true),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 90_000)),
+    ]);
+    appClosed = quit;
+    if (!quit) {
+      const sh = (cmd: string) => { try { return execSync(cmd, { encoding: 'utf8' }); } catch (e) { return String(e); } };
+      console.log('--- processes still running:\n' +
+        sh('ps -axo pid,ppid,stat,etime,command | grep -E "PsyNeuLink|rpc_server|conda|python" | grep -v grep'));
+      console.log(`--- files held open by the app (pid ${electronPid}):\n` +
+        sh(`lsof -p ${electronPid} 2>/dev/null | grep -vE " (REG|DIR) " | head -40`));
+      console.log('--- end of ~/psyneulinkviewer.log:\n' + sh('tail -40 ~/psyneulinkviewer.log'));
+      if (electronPid) {
+        try { process.kill(electronPid, 'SIGKILL'); } catch { /* already gone */ }
+        killBackends();
+      }
+      appClosed = true;
+      throw new Error('The app did not quit within 90 s after switching to the conda environment');
+    }
     await expect.poll(() => portIsOpen(50051), { timeout: 20_000 }).toBe(false);
   });
 });
