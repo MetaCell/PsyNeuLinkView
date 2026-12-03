@@ -85,7 +85,10 @@ const psyneulinkHandlerFactory = (function(){
         }
 
         this.getCondaEnvs = async () => {
-            const condaEnvList = await executeSyncCommand("conda env list");
+            // Not executeSyncCommand: this also runs in the window (preload), and a blocking
+            // `conda env list` freezes the whole window until conda answers, which can take
+            // many seconds (e.g. a cold conda on an Intel Mac).
+            const condaEnvList = await executeCommand("conda env list");
             if (!condaEnvList.includes("# conda environments")) {
                 // conda isn't installed or isn't on PATH
                 return [];
