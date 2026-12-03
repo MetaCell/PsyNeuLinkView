@@ -382,8 +382,10 @@ async function checkDependenciesAndStartServer() {
           }, (error) => {
             win.webContents.send("fromRPC", {type: rpcMessages.BACKEND_ERROR, payload: error});
           // Wait for the (possibly just restarted) server to accept the call, but never forever:
-          // without a deadline a stalled call left the window on its loading overlay.
-          }, { waitForReady: true, deadline: Date.now() + 60000 });
+          // without a deadline a stalled call left the window on its loading overlay. Generous,
+          // because on a slow Mac's first launch computing the initial values alone can take
+          // well over a minute.
+          }, { waitForReady: true, deadline: Date.now() + 5 * 60 * 1000 });
         } else {
           // Without this the startup spinner would run forever.
           win.webContents.send("fromRPC", {type: rpcMessages.BACKEND_ERROR, payload: {
