@@ -70,7 +70,9 @@ jobs:
     #   if: github.event_name != 'pull_request'
     - name: install Miniconda and a PsyNeuLink env (TEMPORARY - every run, including PRs)
       run: |
-        curl -fsSL -o "$RUNNER_TEMP/miniconda.sh" https://repo.anaconda.com/miniconda/Miniconda3-latest-${{ matrix.miniconda }}.sh
+        # Retry: a runner once failed to resolve repo.anaconda.com (a brief DNS glitch on the runner).
+        curl -fsSL --retry 5 --retry-all-errors --retry-delay 15 --connect-timeout 30 \
+          -o "$RUNNER_TEMP/miniconda.sh" https://repo.anaconda.com/miniconda/Miniconda3-latest-${{ matrix.miniconda }}.sh
         bash "$RUNNER_TEMP/miniconda.sh" -b -p "$HOME/miniconda3"
         "$HOME/miniconda3/bin/conda" tos accept --override-channels \
           --channel https://repo.anaconda.com/pkgs/main --channel https://repo.anaconda.com/pkgs/r || true
