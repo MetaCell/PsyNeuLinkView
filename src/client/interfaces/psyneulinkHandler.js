@@ -192,6 +192,8 @@ const psyneulinkHandlerFactory = (function(){
                 }
                 this.stopRequested = false;
                 const serverScript = resolve(__dirname, "../../server/rpc_server.py");
+                // New server on the same port: talk to it over a fresh gRPC connection.
+                grpcClient.reset();
                 if (this.usesBundledPython()) {
                     // No shell, so paths with spaces work.
                     this.serverProc = spawn(this.bundledPython, ["-u", serverScript], {

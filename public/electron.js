@@ -381,7 +381,9 @@ async function checkDependenciesAndStartServer() {
           // eslint-disable-next-line no-loop-func
           }, (error) => {
             win.webContents.send("fromRPC", {type: rpcMessages.BACKEND_ERROR, payload: error});
-          });
+          // Wait for the (possibly just restarted) server to accept the call, but never forever:
+          // without a deadline a stalled call left the window on its loading overlay.
+          }, { waitForReady: true, deadline: Date.now() + 60000 });
         } else {
           // Without this the startup spinner would run forever.
           win.webContents.send("fromRPC", {type: rpcMessages.BACKEND_ERROR, payload: {
