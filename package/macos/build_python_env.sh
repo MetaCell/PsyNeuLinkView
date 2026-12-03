@@ -34,6 +34,43 @@ PIP_LOCK="$HERE/locks/pip-$PLATFORM.lock"
 export MAMBA_ROOT_PREFIX="${MAMBA_ROOT_PREFIX:-$BUILD/mamba}"
 export CONDA_SUBDIR="$PLATFORM"   # lets an Apple Silicon Mac create the Intel env (needs Rosetta)
 
+# Run a command that downloads, giving each attempt at most <seconds>; if it fails or stalls,
+# try again, up to 3 attempts. A stalled download can otherwise hang a CI build until the job
+# limit. Packages already downloaded stay in the package cache, so a retry picks up from there.
+#   with_retry <seconds> <command...>
+with_retry() {
+    local limit=$1; shift
+    local attempt pid watchdog status
+    for attempt in 1 2 3; do
+        "$@" &
+        pid=$!
+        # Watchdog: stop the command (and what it started) if it runs past the limit. It acts only
+        # if its sleep ran out; stopping the sleep (below) makes it exit quietly. The sleep
+        # doesn't hold the step's output open, so it can't delay the CI step either.
+        ( { sleep "$limit" </dev/null >/dev/null; } 2>/dev/null || exit 0
+          echo "### Still running after ${limit}s, stopping it: $*" >&2
+          pkill -TERM -P "$pid" 2>/dev/null; kill -TERM "$pid" 2>/dev/null ) &
+        watchdog=$!
+        disown "$watchdog"
+        status=0
+        wait "$pid" 2>/dev/null || status=$?
+        pkill -P "$watchdog" 2>/dev/null || true
+        if [[ $status -eq 0 ]]; then
+            return 0
+        fi
+        echo "### Attempt $attempt of 3 failed (exit $status): $*" >&2
+        if [[ $attempt -lt 3 ]]; then sleep 15; fi
+    done
+    return "$status"
+}
+
+# micromamba create into an empty folder, so a retry starts clean (the package cache stays).
+create_env_from_lock() {
+    rm -rf "$ENV_PREFIX"
+    "$MICROMAMBA" create -y -p "$ENV_PREFIX" --platform "$PLATFORM" --file "$CONDA_LOCK"
+}
+
+
 if [[ "$(uname -s)" != "Darwin" ]]; then
     echo "This script builds the macOS environment and must run on a Mac." >&2
     exit 1
@@ -70,8 +107,10 @@ print(f"{len(pins)} pip packages locked")
 PY
 else
     echo "### Creating the $ARCH environment from locks/"
-    "$MICROMAMBA" create -y -p "$ENV_PREFIX" --platform "$PLATFORM" --file "$CONDA_LOCK"
-    "$ENV_PREFIX/bin/python" -m pip install --no-deps --no-cache-dir -r "$PIP_LOCK"
+    # Normally 2-4 min and ~1 min on CI; worst case with retries ~40 min.
+    with_retry 480 create_env_from_lock
+    with_retry 300 "$ENV_PREFIX/bin/python" -m pip install --no-deps --no-cache-dir \
+        --timeout 60 --retries 5 -r "$PIP_LOCK"
 fi
 
 echo "### Checking the environment"

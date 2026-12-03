@@ -26,7 +26,9 @@ jobs:
     name: build-and-test (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}     # a fresh VM for every run
     # Intel runners are slow: a full run took 58-60 min (the app build alone up to 25 min).
-    # Each test has its own, much shorter limit, so a hung app still fails quickly.
+    # Each test has its own, much shorter limit, so a hung app still fails quickly. Steps that
+    # download or build also have their own limits (2-3x the slowest seen), so a stalled one
+    # fails with its own name instead of running into the job limit.
     timeout-minutes: 90
     env:
       PSNLV_ARCH: ${{ matrix.arch }}
@@ -46,18 +48,22 @@ jobs:
         init-shell: bash
 
     - name: install dependencies
+      timeout-minutes: 20
       # 10 min per download, not yarn's 30 s: a slow runner once timed out on
       # @mui/icons-material, a very large package.
       run: yarn install --frozen-lockfile --network-timeout 600000
 
     - name: build bundled Python environment (from package/macos/locks)
+      timeout-minutes: 45
       shell: bash -el {0}
       run: package/macos/build_python_env.sh
 
     - name: build app and dmg
+      timeout-minutes: 45
       run: package/macos/build_app.sh
 
     - name: install from the dmg into /Applications
+      timeout-minutes: 15
       run: |
         DMG=$(ls "$PSNLV_BUILD_DIR"/PsyNeuLinkViewer-*-"$PSNLV_ARCH".dmg)
         echo "DMG=$DMG" >> "$GITHUB_ENV"
@@ -70,6 +76,7 @@ jobs:
     # Releases and manual runs also test "Select Conda Environment" (e2e/conda-override.spec.ts)
     # against a conda env with a supported PsyNeuLink, installed the way a researcher would.
     - name: install Miniconda and a PsyNeuLink env (releases and manual runs)
+      timeout-minutes: 20
       if: github.event_name != 'pull_request'
       run: |
         # Retry: a runner once failed to resolve repo.anaconda.com (a brief DNS glitch on the runner).
@@ -82,6 +89,7 @@ jobs:
         echo "PSNLV_CONDA_ENV=psnl015" >> "$GITHUB_ENV"
 
     - name: Playwright tests on the installed app (smoke test; conda override on releases)
+      timeout-minutes: 25
       env:
         PSNLV_APP: /Applications/PsyNeuLink Viewer.app
       run: yarn test:e2e
