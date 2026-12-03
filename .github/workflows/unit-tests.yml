@@ -20,7 +20,9 @@ jobs:
     - name: install dependencies
       env:
         ELECTRON_SKIP_BINARY_DOWNLOAD: 1   # not needed for unit tests
-      run: yarn install --frozen-lockfile
+      # 10 min per download, not yarn's 30 s: a slow runner once timed out on
+      # @mui/icons-material, a very large package.
+      run: yarn install --frozen-lockfile --network-timeout 600000
     - name: run unit tests
       env:
         CI: true

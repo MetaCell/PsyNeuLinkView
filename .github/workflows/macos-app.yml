@@ -44,7 +44,9 @@ jobs:
         init-shell: bash
 
     - name: install dependencies
-      run: yarn install --frozen-lockfile
+      # 10 min per download, not yarn's 30 s: a slow runner once timed out on
+      # @mui/icons-material, a very large package.
+      run: yarn install --frozen-lockfile --network-timeout 600000
 
     - name: build bundled Python environment (from package/macos/locks)
       shell: bash -el {0}
