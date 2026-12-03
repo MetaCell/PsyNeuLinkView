@@ -9,6 +9,12 @@ export default defineConfig({
   reporter: [['list'], ['html', { open: 'never', outputFolder: 'e2e-report' }]],
   outputDir: 'e2e-results',
   use: {
+    // One click or check. Once the window answers these are instant, but right after a first
+    // launch the window can be busy loading for a while: ~5 s in an Intel (Rosetta) VM, and
+    // GitHub's Intel runners are a few times slower. 60 s leaves room for that and still
+    // catches a window that has really stopped answering. (Waits for the Python backend have
+    // their own, longer limits in the tests.)
+    actionTimeout: 60 * 1000,
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',
   },
