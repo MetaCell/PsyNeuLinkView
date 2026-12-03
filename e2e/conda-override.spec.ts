@@ -87,9 +87,10 @@ test.describe.serial('Switching to a conda environment', () => {
       ]);
       if (!closed && appPid) {
         try { process.kill(appPid, 'SIGKILL'); } catch { /* already gone */ }
-        killBackends();
       }
     }
+    // Whatever happened, don't leave a conda backend holding port 50051 for the next test file.
+    killBackends();
     if (work) fs.rmSync(work, { recursive: true, force: true });
   });
 
@@ -111,7 +112,8 @@ test.describe.serial('Switching to a conda environment', () => {
     await win.getByRole('button', { name: 'Save conda environment' }).click();
     // The old server stops and one from the conda env starts; wait for the new one to be serving.
     await expect.poll(serverCommand, { timeout: 480_000, intervals: [1_000] }).toContain(`/envs/${CONDA_ENV}/`);
-    await expect.poll(() => portIsOpen(50051), { timeout: 120_000, intervals: [1_000] }).toBe(true);
+    // First start of a conda env can be slow (font cache, imports), especially on Intel runners.
+    await expect.poll(() => portIsOpen(50051), { timeout: 480_000, intervals: [1_000] }).toBe(true);
     await expect(win.locator('#pnl-wall').first()).toBeHidden({ timeout: 120_000 });
   });
 
