@@ -174,6 +174,18 @@ const psyneulinkHandlerFactory = (function(){
                     for (let i = 0; i < 20 && this.serverProc; i++) {
                         await sleep(500);
                     }
+                    // On slow machines the gRPC stop request may not have ended it; otherwise
+                    // the app would keep using the old server (or end up with none).
+                    const oldProc = this.serverProc;
+                    if (oldProc && typeof oldProc !== 'string') {
+                        logOutput(Date.now() + " INFO: Old Python RPC server still running, stopping it\n", true);
+                        killProcess(oldProc.pid);
+                        oldProc.kill('SIGKILL');
+                        for (let i = 0; i < 20 && this.serverProc === oldProc; i++) {
+                            await sleep(500);
+                        }
+                        this.serverProc = null;
+                    }
                 }
                 if (this.serverProc) {
                     return true;   // already running
@@ -193,10 +205,14 @@ const psyneulinkHandlerFactory = (function(){
                     this.serverProc = spawnCommand(pythonServer, [], { condaEnv: this.condaEnv, isWin: os.platform() === "win32" });
                 }
                 let serverExited = false;
-                this.serverProc.on('exit', (code) => {
+                const proc = this.serverProc;
+                proc.on('exit', (code) => {
                     serverExited = true;
                     logOutput(Date.now() + " INFO: Python RPC server exited with code " + code + "\n", true);
-                    this.serverProc = null;
+                    // Only forget this process: an old server can exit after a new one started.
+                    if (this.serverProc === proc) {
+                        this.serverProc = null;
+                    }
                 });
                 let serverStarted = false;
                 while (!serverStarted) {
@@ -205,7 +221,7 @@ const psyneulinkHandlerFactory = (function(){
                         logOutput(Date.now() + " ERROR: Python RPC server stopped before it was ready\n", true);
                         return false;
                     }
-                    const buffer = this.serverProc.stdout.read();
+                    const buffer = proc.stdout.read();
                     if (buffer !== null && buffer.toString().includes("### PsyNeuLinkViewer Server UP ###")) {
                         serverStarted = true;
                     }
@@ -213,18 +229,18 @@ const psyneulinkHandlerFactory = (function(){
                 }
                 logOutput(Date.now() + " START: Starting Python RPC server \n", true);
 
-                this.serverProc.on('error', function (err) {
+                proc.on('error', function (err) {
                     logOutput(Date.now() + " ERROR: " + err + "\n", true);
                 });
 
-                this.serverProc.stdout.on('data', function (data) {
+                proc.stdout.on('data', function (data) {
                     logOutput(Date.now() + " INFO: " + data + "\n", true);
                     if (data.toString().includes("### PsyNeuLinkViewer Server UP ###")) {
                         serverStarted = true;
                     }
                 });
 
-                this.serverProc.stderr.on('data', function (data) {
+                proc.stderr.on('data', function (data) {
                     logOutput(Date.now() + " ERROR: " + data + "\n", true);
                 });
                 return true;
