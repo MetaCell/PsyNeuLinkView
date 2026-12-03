@@ -9,6 +9,12 @@ import { MetaLink, MetaNode, MetaNodeModel, PortTypes } from '@metacell/meta-dia
 import { PNLLoggables } from "../../constants";
 
 
+// Graphviz subgraphs that only steer the layout (rank groups) rather than draw a nested
+// composition. Nested compositions are always clusters, which is what draws their box.
+function isLayoutOnlySubgraph(child: any): boolean {
+    return child?.nodes !== undefined && !String(child?.name ?? '').startsWith('cluster');
+}
+
 export default class ModelInterpreter {
     nativeModel: any;
     jsonModel: Object;
@@ -187,6 +193,10 @@ export default class ModelInterpreter {
         // we iterate the objects and first identify all the mechanisms
         item.objects.forEach((child: any) => {
             let newChild = undefined;
+            if (isLayoutOnlySubgraph(child)) {
+                // e.g. the rank=source / rank=sink groups newer PsyNeuLink versions add: not a composition
+                return;
+            }
             if (child.rankdir) {
                 // we park for now nested compositions
                 childrenCompositions.push(child)
@@ -211,7 +221,11 @@ export default class ModelInterpreter {
             }
         });
 
-        item.edges.forEach((edge: any) => {
+        (item.edges ?? []).forEach((edge: any) => {
+            if (edge?.style === 'invis') {
+                // invisible layout-only edges (newer PsyNeuLink versions), not projections
+                return;
+            }
             let tail = this.nodeIdsMap.get(edge.tail);
             let head = this.nodeIdsMap.get(edge.head);
             let newChild = this.castEdge(edge, tail, head, newNode, modelMap);
@@ -259,12 +273,12 @@ export default class ModelInterpreter {
         modelMap[PNLClasses.COMPOSITION].set(newNode.getName(), newNode);
 
         // Iterates nodes of the nested composition to fill the children map/array
-        item.nodes.forEach((id: any) => {
+        (item.nodes ?? []).forEach((id: any) => {
             let child = this.nodeIdsMap.get(id);
-            child.setParent(newNode);
+            child?.setParent(newNode);
         });
 
-        item.edges.forEach((id: any) => {
+        (item.edges ?? []).forEach((id: any) => {
             // TODO: we should change the paternity of the link but not really needed now.
         });
 
