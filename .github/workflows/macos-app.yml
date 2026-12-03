@@ -25,7 +25,9 @@ jobs:
             miniconda: MacOSX-x86_64
     name: build-and-test (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}     # a fresh VM for every run
-    timeout-minutes: 60
+    # Intel runners are slow: a full run took 58-60 min (the app build alone up to 25 min).
+    # Each test has its own, much shorter limit, so a hung app still fails quickly.
+    timeout-minutes: 90
     env:
       PSNLV_ARCH: ${{ matrix.arch }}
     steps:
@@ -67,10 +69,8 @@ jobs:
 
     # Releases and manual runs also test "Select Conda Environment" (e2e/conda-override.spec.ts)
     # against a conda env with a supported PsyNeuLink, installed the way a researcher would.
-    # TEMPORARY (PR #183): runs on pull requests too, so the full release set of tests shows on the
-    # PR. After merging, restore releases and manual runs only by putting back:
-    #   if: github.event_name != 'pull_request'
-    - name: install Miniconda and a PsyNeuLink env (TEMPORARY - every run, including PRs)
+    - name: install Miniconda and a PsyNeuLink env (releases and manual runs)
+      if: github.event_name != 'pull_request'
       run: |
         # Retry: a runner once failed to resolve repo.anaconda.com (a brief DNS glitch on the runner).
         curl -fsSL --retry 5 --retry-all-errors --retry-delay 15 --connect-timeout 30 \
