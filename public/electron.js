@@ -110,10 +110,14 @@ async function createWindow() {
   let trayMenu = Menu.buildFromTemplate(trayMenuTemplate);
   timed('setting the tray menu', () => trayIcon.setContextMenu(trayMenu));
 
+  // Opaque, and the same size and grey as splash.gif: a transparent window makes every frame of
+  // the animation get blended with the desktop. Closing the splash waits until the GPU process
+  // has drawn everything queued, which on Macs without a GPU (CI runners) froze the app for
+  // 20-46 s while the splash was expensive to draw.
   var splash = timed('creating the splash window', () => new BrowserWindow({
     width: 800,
-    height: 600,
-    transparent: true,
+    height: 450,
+    backgroundColor: '#f1f1f1',
     frame: false,
     alwaysOnTop: true,
     center: true,
