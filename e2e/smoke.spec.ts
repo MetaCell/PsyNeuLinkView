@@ -64,7 +64,7 @@ test.describe.serial('PsyNeuLink Viewer smoke test', () => {
     // Playwright's 30 s default. Right after a first launch the window is busy loading its code
     // (~5 s in an Intel VM, several times that on GitHub's Intel runners).
     app.context().setDefaultTimeout(60_000);
-    // A splash window opens first; the main window loads index.html.
+    // The main window loads index.html.
     await expect.poll(() => app.windows().some((w) => w.url().endsWith('index.html')), { timeout: 60_000 }).toBe(true);
     win = app.windows().find((w) => w.url().endsWith('index.html'))!;
   });
