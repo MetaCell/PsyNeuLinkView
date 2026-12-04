@@ -17,6 +17,10 @@ const rpcAPIMessageTypes = require('../src/nodeConstants').rpcAPIMessageTypes;
 const adjustedAppPath = appPath;
 const grpcClient = require('../src/client/grpc/grpcClient').grpcClientFactory.getInstance();
 const psyneulinkHandler = require('../src/client/interfaces/psyneulinkHandler').psyneulinkHandlerFactory.getInstance();
+const { logStage, logStalls } = require('../src/client/interfaces/utils');
+
+logStage('main', `PsyNeuLink Viewer ${app.getVersion()} starting (${process.platform} ${process.arch}, Electron ${process.versions.electron})`);
+logStalls('main');
 
 const {
   default: installExtension,
@@ -110,9 +114,15 @@ async function createWindow() {
   splash.center();
 
   win.once('ready-to-show', () => {
+    logStage('main', 'window ready to show');
     splash.close();
     win.show();
   });
+  win.webContents.on('did-finish-load', () => logStage('main', 'window loaded'));
+  win.on('unresponsive', () => logStage('main', 'window not responding'));
+  win.on('responsive', () => logStage('main', 'window responding again'));
+  win.webContents.on('render-process-gone', (event, details) =>
+    logStage('main', `window process gone: ${details.reason} (exit code ${details.exitCode})`));
 
   // and load the index.html of the app.
   // win.loadFile("index.html");
@@ -141,6 +151,7 @@ async function createWindow() {
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
 app.whenReady().then(() => {
+  logStage('main', 'Electron ready, opening the window');
   createWindow();
   const isMac = process.platform === 'darwin';
 
@@ -348,7 +359,10 @@ async function checkDependenciesAndStartServer() {
   let transitions = [stateTransitions.FOUND_PNL, stateTransitions.INSTALL_VIEWER_DEP, stateTransitions.START_SERVER];
 
   while (counter < transitions.length) {
+    const stepStart = Date.now();
+    logStage('main', `${transitions[counter]}: starting`);
     let conditionMet = await appState.transitions[transitions[counter]].next();
+    logStage('main', `${transitions[counter]}: ${conditionMet ? 'done' : 'failed'} in ${((Date.now() - stepStart) / 1000).toFixed(1)} s`);
     switch (transitions[counter]) {
       case stateTransitions.FOUND_PNL:
         if (conditionMet) {
@@ -373,13 +387,17 @@ async function checkDependenciesAndStartServer() {
             'method': rpcAPIMessageTypes.GET_INITIAL_VALUES,
             'params': undefined,
           }
+          const askedAt = Date.now();
+          logStage('main', 'asking the backend for the initial values');
           // eslint-disable-next-line no-loop-func
           grpcClient.apiCall(request, (response) => {
+              logStage('main', `initial values received after ${((Date.now() - askedAt) / 1000).toFixed(1)} s`);
               const parsedResponse = JSON.parse(response.getGenericjson())
               win.webContents.send("fromMain", {type: messageTypes.SERVER_STARTED, payload: parsedResponse});
               Menu.getApplicationMenu().getMenuItemById('open-dialog').enabled = true;
           // eslint-disable-next-line no-loop-func
           }, (error) => {
+            logStage('main', `initial values failed after ${((Date.now() - askedAt) / 1000).toFixed(1)} s: ${error.code} ${error.details || error.message}`);
             win.webContents.send("fromRPC", {type: rpcMessages.BACKEND_ERROR, payload: error});
           // Wait for the (possibly just restarted) server to accept the call, but never forever:
           // without a deadline a stalled call left the window on its loading overlay. Generous,
@@ -417,6 +435,7 @@ ipcMain.on("toMain", async (event, args) => {
       await checkDependenciesAndStartServer();
       break;
     case messageTypes.FRONTEND_READY:
+      logStage('main', 'window reported ready');
       await appState.transitions[stateTransitions.FRONTEND_READY].next();
       await checkDependenciesAndStartServer();
       break;

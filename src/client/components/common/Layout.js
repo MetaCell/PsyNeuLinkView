@@ -101,6 +101,7 @@ class Layout extends React.Component {
       });
 
       // notify the backend that the frontend is ready
+      window.api.logStage && window.api.logStage('ready, telling the main process');
       window.api.send("toMain", {type: messageTypes.FRONTEND_READY, payload: null});
     }
     this.modelHandler.getMetaGraph().addListener(this.handleMetaGraphChange)
@@ -150,6 +151,7 @@ class Layout extends React.Component {
   }
 
   setServerStarted = (data) => {
+    window.api.logStage && window.api.logStage('backend ready, removing the startup overlay');
     setTimeout(() => this.props.initLoggablesAndDefaults(data[PNLLoggables], data[PNLDefaults]));
     this.props.setServerStatus(appStates.SERVER_STARTED);
     this.props.setSpinner(false);

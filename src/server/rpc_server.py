@@ -1,3 +1,4 @@
+print("### backend: Python started, loading PsyNeuLink", flush=True)
 from concurrent import futures
 from queue import Queue
 from xml.etree.cElementTree import fromstring
@@ -108,7 +109,10 @@ def startServer():
         )
     )
 
+    # Progress for the viewer's log (~/psyneulinkviewer.log), which notes when each line arrives.
+    print("### backend: PsyNeuLink loaded, computing the initial values", flush=True)
     pnlv_pb2_grpc.add_ServeGraphServicer_to_server(PNLVServer(), server)
+    print("### backend: initial values computed", flush=True)
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         s.bind(("127.0.0.1", 50051))
@@ -121,6 +125,7 @@ def startServer():
     s.close()
     server.add_insecure_port('[::]:50051')
     server.start()
+    print("### backend: listening on port 50051", flush=True)
     os.system('echo "### PsyNeuLinkViewer Server UP ###"')
     server.wait_for_termination()
 
