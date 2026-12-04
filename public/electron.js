@@ -110,25 +110,11 @@ async function createWindow() {
   let trayMenu = Menu.buildFromTemplate(trayMenuTemplate);
   timed('setting the tray menu', () => trayIcon.setContextMenu(trayMenu));
 
-  // Opaque, and the same size and grey as splash.gif: a transparent window makes every frame of
-  // the animation get blended with the desktop. Closing the splash waits until the GPU process
-  // has drawn everything queued, which on Macs without a GPU (CI runners) froze the app for
-  // 20-46 s while the splash was expensive to draw.
-  var splash = timed('creating the splash window', () => new BrowserWindow({
-    width: 800,
-    height: 450,
-    backgroundColor: '#f1f1f1',
-    frame: false,
-    alwaysOnTop: true,
-    center: true,
-  }));
-
-  timed('loading the splash page', () => splash.loadURL(`file://${__dirname}/splash.html`));
-  timed('centering the splash window', () => splash.center());
-
+  // No splash window: closing one makes Chromium wait (glFinish) until the GPU process has drawn
+  // everything queued. On Macs without a GPU, such as GitHub's runners, that froze the app for
+  // 20-46 s at every launch. The main window shows as soon as it can, with its own startup overlay.
   win.once('ready-to-show', () => {
     logStage('main', 'window ready to show');
-    timed('closing the splash window', () => splash.close());
     timed('showing the main window', () => win.show());
   });
   win.webContents.on('did-finish-load', () => logStage('main', 'window loaded'));
