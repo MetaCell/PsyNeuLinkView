@@ -68,7 +68,8 @@ jobs:
         DMG=$(ls "$PSNLV_BUILD_DIR"/PsyNeuLinkViewer-*-"$PSNLV_ARCH".dmg)
         echo "DMG=$DMG" >> "$GITHUB_ENV"
         MNT=$(hdiutil attach -nobrowse -readonly "$DMG" | awk -F'\t' '/\/Volumes\//{print $NF}')
-        cp -R "$MNT/PsyNeuLink Viewer.app" /Applications/
+        # ditto, like dragging it in Finder: keeps modification times (cp -R doesn't).
+        ditto "$MNT/PsyNeuLink Viewer.app" "/Applications/PsyNeuLink Viewer.app"
         hdiutil detach "$MNT"
         codesign --verify --deep --strict "/Applications/PsyNeuLink Viewer.app"
         du -sh "$DMG" "/Applications/PsyNeuLink Viewer.app"
@@ -102,7 +103,7 @@ jobs:
         path: |
           e2e-report
           e2e-results
-          ~/psyneulinkviewer.log
+          ~/psyneulinkviewer.log*
         retention-days: 14
 
     - name: upload dmg
