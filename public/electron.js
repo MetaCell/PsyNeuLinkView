@@ -55,17 +55,9 @@ function watch(filepath, callback = (e) => {}) {
   }, 500))
 }
 
-// Runs fn and logs how long it took, to find which window call blocks the main process.
-function timed(what, fn) {
-  const start = Date.now();
-  const result = fn();
-  logStage('main', `${what} took ${((Date.now() - start) / 1000).toFixed(1)} s`);
-  return result;
-}
-
 async function createWindow() {
   // Create the browser window.
-  win = timed('creating the main window', () => new BrowserWindow({
+  win = new BrowserWindow({
     width: 1200,
     height: 800,
     show: false,
@@ -78,11 +70,10 @@ async function createWindow() {
       enableRemoteModule: false,
       preload: path.join(isDev ? __dirname : `${adjustedAppPath}/build/`, 'preload.js')
     }
-  }));
+  });
 
   // TODO: https://github.com/electron/electron/issues/21445
-  let trayIcon = timed('creating the tray icon',
-    () => new Tray(nativeImage.createFromPath(path.join(__dirname, 'trayIcon.png'))));
+  let trayIcon = new Tray(nativeImage.createFromPath(path.join(__dirname, 'trayIcon.png')));
   const trayMenuTemplate = [
     {
       label: 'PsyNeuLink Documentation',
@@ -109,7 +100,7 @@ async function createWindow() {
   ]
 
   let trayMenu = Menu.buildFromTemplate(trayMenuTemplate);
-  timed('setting the tray menu', () => trayIcon.setContextMenu(trayMenu));
+  trayIcon.setContextMenu(trayMenu);
 
   // The splash is the first thing the main window's page shows (public/index.html), not a window
   // of its own: closing a window makes Chromium wait (glFinish) until the GPU process has drawn
@@ -117,7 +108,7 @@ async function createWindow() {
   // 20-46 s at every launch.
   win.once('ready-to-show', () => {
     logStage('main', 'window ready to show');
-    timed('showing the main window', () => win.show());
+    win.show();
   });
   win.webContents.on('did-finish-load', () => logStage('main', 'window loaded'));
   win.on('unresponsive', () => logStage('main', 'window not responding'));
