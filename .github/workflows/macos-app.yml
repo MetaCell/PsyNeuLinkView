@@ -10,6 +10,11 @@ on:
     types:
       - created
   workflow_dispatch:
+    inputs:
+      warm_python:
+        description: Run the bundled Python once before the tests (control for the startup freeze)
+        type: boolean
+        default: false
 
 jobs:
   build-and-test:
@@ -89,11 +94,30 @@ jobs:
         "$HOME/miniconda3/bin/conda" env create -q -n psnl015 -f package/macos/environment.yml
         echo "PSNLV_CONDA_ENV=psnl015" >> "$GITHUB_ENV"
 
+    # Diagnostics for the startup freeze (see .github/scripts/watch_first_launch.sh).
+    - name: run the bundled Python once first (control run)
+      if: inputs.warm_python
+      run: |
+        start=$(date +%s)
+        "/Applications/PsyNeuLink Viewer.app/Contents/Resources/python/bin/python3" -m pip show psyneulink | head -2
+        echo "### first run of the bundled Python took $(( $(date +%s) - start )) s"
+
+    - name: start recording the app's first launch
+      run: |
+        nohup .github/scripts/watch_first_launch.sh "$RUNNER_TEMP/first-launch" > /dev/null 2>&1 &
+
     - name: Playwright tests on the installed app (smoke test; conda override on releases)
       timeout-minutes: 25
       env:
         PSNLV_APP: /Applications/PsyNeuLink Viewer.app
       run: yarn test:e2e
+
+    - name: wait for the first-launch recording
+      if: always()
+      timeout-minutes: 5
+      run: |
+        for _ in $(seq 1 120); do [[ -f "$RUNNER_TEMP/first-launch/done" ]] && break; sleep 2; done
+        cat "$RUNNER_TEMP/first-launch/done" "$RUNNER_TEMP/first-launch/launch.txt" 2>/dev/null || true
 
     - name: upload smoke test report
       if: always()
@@ -104,6 +128,7 @@ jobs:
           e2e-report
           e2e-results
           ~/psyneulinkviewer.log*
+          ${{ runner.temp }}/first-launch
         retention-days: 14
 
     - name: upload dmg
