@@ -4,6 +4,7 @@ const { resolve } = require("path");
 const bundledPython = require("./bundledPython");
 const sleep = require("./utils").sleep;
 const logOutput = require("./utils").logOutput;
+const logStage = require("./utils").logStage;
 const killProcess = require("./utils").killProcess;
 const spawnCommand = require("./utils").spawnCommand;
 const executeCommand = require("./utils").executeCommand;
@@ -222,7 +223,10 @@ const psyneulinkHandlerFactory = (function(){
                     this.serverProc = spawnCommand(pythonServer, [], { condaEnv: this.condaEnv, isWin: os.platform() === "win32" });
                 }
                 let serverExited = false;
+                let serverStarted = false;
                 const proc = this.serverProc;
+                const spawnedAt = Date.now();
+                logStage('main', `backend started (pid ${proc.pid})`);
                 proc.on('exit', (code) => {
                     serverExited = true;
                     logOutput(Date.now() + " INFO: Python RPC server exited with code " + code + "\n", true);
@@ -231,35 +235,37 @@ const psyneulinkHandlerFactory = (function(){
                         this.serverProc = null;
                     }
                 });
-                let serverStarted = false;
+                proc.on('error', function (err) {
+                    logOutput(Date.now() + " ERROR: " + err + "\n", true);
+                });
+                // Read both outputs from the start. A pipe nobody reads fills up, and then the
+                // backend blocks on its next write (to stderr, warnings) and never starts.
+                // `seen` keeps the end of the output, in case the message arrives in two pieces.
+                let seen = "";
+                proc.stdout.on('data', function (data) {
+                    logOutput(Date.now() + " INFO: " + data + "\n", true);
+                    seen = (seen + data.toString()).slice(-200);
+                    if (seen.includes("### PsyNeuLinkViewer Server UP ###")) {
+                        serverStarted = true;
+                    }
+                });
+                proc.stderr.on('data', function (data) {
+                    logOutput(Date.now() + " ERROR: " + data + "\n", true);
+                });
+                let lastReport = spawnedAt;
                 while (!serverStarted) {
                     if (serverExited) {
                         // e.g. port 50051 already in use, or the environment is broken
                         logOutput(Date.now() + " ERROR: Python RPC server stopped before it was ready\n", true);
                         return false;
                     }
-                    const buffer = proc.stdout.read();
-                    if (buffer !== null && buffer.toString().includes("### PsyNeuLinkViewer Server UP ###")) {
-                        serverStarted = true;
+                    if (Date.now() - lastReport >= 30000) {
+                        lastReport = Date.now();
+                        logStage('main', `still waiting for the backend after ${Math.round((lastReport - spawnedAt) / 1000)} s`);
                     }
-                    await sleep(2000);
+                    await sleep(500);
                 }
-                logOutput(Date.now() + " START: Starting Python RPC server \n", true);
-
-                proc.on('error', function (err) {
-                    logOutput(Date.now() + " ERROR: " + err + "\n", true);
-                });
-
-                proc.stdout.on('data', function (data) {
-                    logOutput(Date.now() + " INFO: " + data + "\n", true);
-                    if (data.toString().includes("### PsyNeuLinkViewer Server UP ###")) {
-                        serverStarted = true;
-                    }
-                });
-
-                proc.stderr.on('data', function (data) {
-                    logOutput(Date.now() + " ERROR: " + data + "\n", true);
-                });
+                logStage('main', `backend up after ${((Date.now() - spawnedAt) / 1000).toFixed(1)} s`);
                 return true;
             } catch (error) {
                 logOutput(Date.now() + " ERROR: " + error + "\n", true);
