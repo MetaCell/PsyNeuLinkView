@@ -32,12 +32,20 @@ const portIsOpen = (port: number) => new Promise<boolean>((resolve) => {
   s.once('connect', () => { s.destroy(); resolve(true); });
   s.once('error', () => resolve(false));
 });
-// Executable of the running backend (the Python running rpc_server.py), or '' if none.
+// Whether a command line is the backend: a Python interpreter running src/server/rpc_server.py,
+// either the app's own (".../bin/python3 -u .../src/server/rpc_server.py") or the one `conda run`
+// starts ("python .../src/server/rpc_server.py"). Not `conda run` itself, and not any other
+// process that only mentions the script, such as a shell running `pkill -f rpc_server.py`.
+const isBackend = (command: string) =>
+  /(^|\/)python[0-9.]*\s/.test(command) && command.includes('src/server/rpc_server.py') &&
+  !command.includes('conda run');
+// Executable of the running backend, or '' if none.
 // `conda run` starts it as plain `python ...`, so read the binary path rather than the command line.
 const serverCommand = () => {
   try {
     const pid = execSync('ps -axo pid,command', { encoding: 'utf8' }).split('\n')
-      .find((l) => l.includes('rpc_server.py') && !l.includes('conda run'))?.trim().split(/\s+/)[0];
+      .map((l) => l.trim().match(/^(\d+)\s+(.*)$/))
+      .find((m) => m && isBackend(m[2]))?.[1];
     if (!pid) return '';
     return execSync(`lsof -a -p ${pid} -d txt -Fn`, { encoding: 'utf8' })
       // Match the interpreter itself (".../bin/python3.11"), not other mapped files with "python"
