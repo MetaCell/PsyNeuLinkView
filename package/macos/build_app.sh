@@ -15,7 +15,7 @@ ROOT="$(cd "$HERE/../.." && pwd)"
 ASSETS="$HERE/assets"
 BUILD="${PSNLV_BUILD_DIR:-${TMPDIR:-/tmp}/psyneulinkviewer-build}"
 ARCH="${PSNLV_ARCH:-$(uname -m | sed 's/x86_64/x64/')}"
-# Copied to Contents/Resources/python: the packager keeps the folder name, which must be "python".
+# Copied to Contents/Resources/python (the app looks for it there).
 PYTHON_BUNDLE="$BUILD/$ARCH/python"
 APP_NAME="PsyNeuLink Viewer"
 VERSION="$(node -p "require('$ROOT/package.json').version")"
@@ -66,8 +66,14 @@ rm -rf "$BUILD/app/$APP_NAME-darwin-$ARCH"
     --app-version="$VERSION" \
     --app-category-type=public.app-category.education \
     --icon="$ASSETS/PsyNeuLinkViewer.icns" \
-    --extra-resource="$PYTHON_BUNDLE" \
     --ignore='^/yarn\.lock$'
+
+echo "### Adding the Python environment"
+# ditto, not the packager's --extra-resource: the packager's copy resets file modification
+# times, and Python then treats every timestamp-based .pyc as out of date. (The env's .pyc files
+# are also built not to depend on them, see build_python_env.sh; this keeps the env exactly as
+# built.) ditto keeps modification times, symlinks and permissions.
+ditto "$PYTHON_BUNDLE" "$APP/Contents/Resources/python"
 
 echo "### Ad-hoc signing"
 # Apple Silicon only runs signed code. Ad-hoc signing ("-") is enough for testing; release

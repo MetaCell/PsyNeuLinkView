@@ -126,4 +126,24 @@ mkdir -p "$OUT"
 tar -xzf "$BUILD/python-$ARCH.tar.gz" -C "$OUT"
 rm -f "$OUT/bin/conda-unpack" "$OUT/bin/deactivate" "$OUT/bin/activate"
 
+echo "### Precompiling Python modules"
+# Python only uses a module's .pyc if the .py's modification time matches the one recorded in
+# it. Copying the env into the app resets those times (electron-packager doesn't keep them), so
+# every .pyc was stale: each launch recompiled every module PsyNeuLink imports, and since the app
+# doesn't write into its own bundle, it did so again at the next launch (about half the import
+# time on an Apple Silicon Mac, 40-60 s per launch on GitHub's Intel runners). "unchecked-hash"
+# .pyc files don't depend on modification times. A few files (tests, templates) aren't valid
+# Python and don't compile, which is fine.
+"$ENV_PREFIX/bin/python" -m compileall -q -f -j 0 --invalidation-mode unchecked-hash "$OUT/lib" \
+    > "$BUILD/compileall-$ARCH.log" 2>&1 || true
+"$ENV_PREFIX/bin/python" - "$OUT" <<'PY'
+import importlib.util, pathlib, sys
+# Check one module that is always imported: its .pyc must be the timestamp-free kind.
+pkg = pathlib.Path(sys.argv[1], "lib", f"python{sys.version_info[0]}.{sys.version_info[1]}",
+                   "site-packages", "psyneulink", "__init__.py")
+pyc = pathlib.Path(importlib.util.cache_from_source(str(pkg)))
+if not pyc.exists() or int.from_bytes(pyc.read_bytes()[4:8], "little") != 0b01:
+    sys.exit(f"precompiling failed: {pyc} is missing or still timestamp-based")
+PY
+
 echo "### Done ($ARCH): $OUT ($(du -sh "$OUT" | cut -f1))"
