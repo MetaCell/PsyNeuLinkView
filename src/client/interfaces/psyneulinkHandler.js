@@ -79,8 +79,11 @@ const psyneulinkHandlerFactory = (function(){
             return Boolean(this.bundledPython) && !this.condaEnv;
         }
 
-        this.isPsyneulinkInstalled = () => {
-            const pipPsyneuLink = this.runSyncCommand("pip show psyneulink");
+        // Async, like the other commands run at startup: this runs in the main process, and while
+        // a synchronous command runs the window freezes too (with a conda env, `conda run ...`
+        // took 4-7 s on an Intel Mac).
+        this.isPsyneulinkInstalled = async () => {
+            const pipPsyneuLink = await this.runCommand("pip show psyneulink");
             this.psyneulinkInstalled = pipPsyneuLink.includes("Name: psyneulink");
             return this.psyneulinkInstalled;
         }
@@ -131,12 +134,7 @@ const psyneulinkHandlerFactory = (function(){
             return result;
         }
 
-        this.runSyncCommand = (command) => {
-            const result = executeSyncCommand(this.wrapCommand(command));
-            return result;
-        }
-
-        this.installViewerDependencies = () => {
+        this.installViewerDependencies = async () => {
             if (this.usesBundledPython()) {
                 // The bundled environment already contains everything, and the app bundle
                 // must not be modified at runtime.
@@ -146,9 +144,10 @@ const psyneulinkHandlerFactory = (function(){
             try {
                 // TODO: the below will be removed in favour of the pip packaging, since this entire step will
                 // be removed and redbaron and graphviz will be installed as part of the pip install
-                let result = this.runSyncCommand("pip install redbaron===0.9.2");
+                // Async (see isPsyneulinkInstalled): together these took 13 s on an Intel Mac.
+                let result = await this.runCommand("pip install redbaron===0.9.2");
                 logOutput(Date.now() + " INFO: " + result + "\n", true);
-                result = this.runSyncCommand("pip install graphviz");
+                result = await this.runCommand("pip install graphviz");
                 logOutput(Date.now() + " INFO: " + result + "\n", true);
                 return true;
             } catch (error) {
