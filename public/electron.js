@@ -55,9 +55,17 @@ function watch(filepath, callback = (e) => {}) {
   }, 500))
 }
 
+// Runs fn and logs how long it took, to find which window call blocks the main process.
+function timed(what, fn) {
+  const start = Date.now();
+  const result = fn();
+  logStage('main', `${what} took ${((Date.now() - start) / 1000).toFixed(1)} s`);
+  return result;
+}
+
 async function createWindow() {
   // Create the browser window.
-  win = new BrowserWindow({
+  win = timed('creating the main window', () => new BrowserWindow({
     width: 1200,
     height: 800,
     show: false,
@@ -69,10 +77,11 @@ async function createWindow() {
       enableRemoteModule: false,
       preload: path.join(isDev ? __dirname : `${adjustedAppPath}/build/`, 'preload.js')
     }
-  });
+  }));
 
   // TODO: https://github.com/electron/electron/issues/21445
-  let trayIcon = new Tray(nativeImage.createFromPath(path.join(__dirname, 'trayIcon.png')));
+  let trayIcon = timed('creating the tray icon',
+    () => new Tray(nativeImage.createFromPath(path.join(__dirname, 'trayIcon.png'))));
   const trayMenuTemplate = [
     {
       label: 'PsyNeuLink Documentation',
@@ -99,24 +108,24 @@ async function createWindow() {
   ]
 
   let trayMenu = Menu.buildFromTemplate(trayMenuTemplate);
-  trayIcon.setContextMenu(trayMenu);
+  timed('setting the tray menu', () => trayIcon.setContextMenu(trayMenu));
 
-  var splash = new BrowserWindow({
+  var splash = timed('creating the splash window', () => new BrowserWindow({
     width: 800,
     height: 600,
     transparent: true,
     frame: false,
     alwaysOnTop: true,
     center: true,
-  });
+  }));
 
-  splash.loadURL(`file://${__dirname}/splash.html`);
-  splash.center();
+  timed('loading the splash page', () => splash.loadURL(`file://${__dirname}/splash.html`));
+  timed('centering the splash window', () => splash.center());
 
   win.once('ready-to-show', () => {
     logStage('main', 'window ready to show');
-    splash.close();
-    win.show();
+    timed('closing the splash window', () => splash.close());
+    timed('showing the main window', () => win.show());
   });
   win.webContents.on('did-finish-load', () => logStage('main', 'window loaded'));
   win.on('unresponsive', () => logStage('main', 'window not responding'));
