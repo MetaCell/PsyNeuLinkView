@@ -12,7 +12,8 @@ import utils as utils
 import api.psnl_api as psnl_api
 import stubs.psyneulink_pb2 as pnlv_pb2
 import stubs.psyneulink_pb2_grpc as pnlv_pb2_grpc
-import socket, errno
+import socket
+import subprocess
 
 
 my_env = os.environ
@@ -94,6 +95,40 @@ class PNLVServer(pnlv_pb2_grpc.ServeGraphServicer):
         return pnlv_pb2.Response(response=1, message="Server stopped successfully")
 
 
+PORT = 50051
+
+
+def server_answers(port):
+    """True if something already accepts connections on the port, e.g. another copy of the viewer."""
+    for family, address in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
+        try:
+            with socket.socket(family, socket.SOCK_STREAM) as s:
+                s.settimeout(2)
+                # A connection from the port to itself (possible on Linux) isn't a server.
+                if s.connect_ex((address, port)) == 0 and s.getsockname()[1] != port:
+                    return True
+        except OSError:
+            pass
+    return False
+
+
+def report_port_users(port):
+    """Print the sockets using the port and their processes, for the viewer's log."""
+    if sys.platform == "win32":
+        commands = [["netstat", "-ano"]]
+    else:
+        # Full paths: /usr/sbin isn't always on PATH, and a conda env may bring other versions.
+        # lsof names the processes; netstat also lists closed connections no process owns.
+        commands = [["/usr/sbin/lsof", "-nP", "-iTCP:%d" % port], ["/usr/sbin/netstat", "-an"]]
+    print("Sockets using port %d:" % port)
+    for command in commands:
+        try:
+            lines = subprocess.run(command, capture_output=True, text=True, timeout=10).stdout.splitlines()
+            print("\n".join(["$ " + " ".join(command)] + [l for l in lines if str(port) in l]))
+        except Exception as e:
+            print("%s failed: %s" % (command[0], e))
+
+
 def startServer():
     global server
     server= grpc.server(futures.ThreadPoolExecutor(
@@ -106,6 +141,9 @@ def startServer():
             ('grpc.http2.max_pings_without_data', 0),
             ('grpc.http2.min_time_between_pings_ms', 10000),
             ('grpc.http2.min_ping_interval_without_data_ms', 5000),
+            # gRPC turns SO_REUSEPORT on by default, which lets a second server bind the same port
+            # without any error. Off, binding fails if another server already listens on it.
+            ('grpc.so_reuseport', 0),
         )
     )
 
@@ -113,17 +151,22 @@ def startServer():
     print("### backend: PsyNeuLink loaded, computing the initial values", flush=True)
     pnlv_pb2_grpc.add_ServeGraphServicer_to_server(PNLVServer(), server)
     print("### backend: initial values computed", flush=True)
-    try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        s.bind(("127.0.0.1", 50051))
-    except socket.error as e:
-        if e.errno == errno.EADDRINUSE:
-            print("Port is already in use")
-        else:
-            print(e)
+    # Another server on the port, e.g. another copy of the viewer? Ask the port rather than
+    # trying to bind it ourselves: a bind without SO_REUSEADDR also fails when the port is merely
+    # the local end of some other connection (macOS hands out ports for outgoing connections in
+    # order, 50051 included) or a recently closed one, while nothing listens there.
+    if server_answers(PORT):
+        print("Port is already in use")
+        report_port_users(PORT)
         exit()
-    s.close()
-    server.add_insecure_port('[::]:50051')
+    try:
+        bound = server.add_insecure_port('[::]:%d' % PORT)
+    except RuntimeError:
+        bound = 0
+    if not bound:
+        print("Port is already in use")
+        report_port_users(PORT)
+        exit()
     server.start()
     print("### backend: listening on port 50051", flush=True)
     os.system('echo "### PsyNeuLinkViewer Server UP ###"')
