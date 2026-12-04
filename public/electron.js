@@ -69,6 +69,7 @@ async function createWindow() {
     width: 1200,
     height: 800,
     show: false,
+    backgroundColor: '#f1f1f1',   // the splash's grey, so the window never flashes white
     icon: path.join(__dirname, 'logo.png'),
     webPreferences: {
       sandbox: false,
@@ -110,9 +111,10 @@ async function createWindow() {
   let trayMenu = Menu.buildFromTemplate(trayMenuTemplate);
   timed('setting the tray menu', () => trayIcon.setContextMenu(trayMenu));
 
-  // No splash window: closing one makes Chromium wait (glFinish) until the GPU process has drawn
-  // everything queued. On Macs without a GPU, such as GitHub's runners, that froze the app for
-  // 20-46 s at every launch. The main window shows as soon as it can, with its own startup overlay.
+  // The splash is the first thing the main window's page shows (public/index.html), not a window
+  // of its own: closing a window makes Chromium wait (glFinish) until the GPU process has drawn
+  // everything queued, which on Macs without a GPU, such as GitHub's runners, froze the app for
+  // 20-46 s at every launch.
   win.once('ready-to-show', () => {
     logStage('main', 'window ready to show');
     timed('showing the main window', () => win.show());
