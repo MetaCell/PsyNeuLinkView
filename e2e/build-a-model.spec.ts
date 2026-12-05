@@ -212,7 +212,21 @@ print("RESULT " + json.dumps([float(np.ravel(r)[0]) for r in comp.results]))
       return (await layerNames()).find((n) => !before.includes(n) && n.startsWith(type))!;
     };
     const inside = await drop('IntegratorMechanism', box.x + box.width / 2, box.y + box.height / 2);
-    const outside = await drop('TransferMechanism', canvasBox.x + canvasBox.width - 420, canvasBox.y + canvasBox.height - 120);
+    // Outside: a free spot on the canvas away from the composition's box (where depends on the
+    // screen size: CI's screens are smaller), to the right of it or else below it.
+    // (Only the pointer has to be outside the box: that's what decides membership.)
+    const margin = 50;
+    const candidates = [
+      { x: box.x + box.width + margin, y: box.y + box.height / 2 },
+      { x: box.x + box.width / 2, y: box.y + box.height + margin },
+      { x: box.x - margin, y: box.y + box.height / 2 },
+    ];
+    const toolsRight = 110;      // the tool column and the open layer-type menu
+    const panelWidth = 260;      // the Model Hierarchy panel on the right
+    const spot = candidates.find((c) => c.x > canvasBox.x + toolsRight && c.x < canvasBox.x + canvasBox.width - panelWidth
+      && c.y > canvasBox.y + 30 && c.y < canvasBox.y + canvasBox.height - 30);
+    expect(spot, 'no free space outside the composition on this screen').toBeDefined();
+    const outside = await drop('TransferMechanism', spot!.x, spot!.y);
     await win.keyboard.press('Escape');
     script = await updateModel();
     const added = plainPython(`
