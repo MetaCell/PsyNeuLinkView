@@ -38,26 +38,48 @@ const NOT_AVAILABLE_YET = [
   PNLMechanisms.KOHONEN_MECH,
 ];
 
-const nodes = Object.entries(PNLMechanisms)
-  .filter(([_, value]) => !NOT_CREATABLE.includes(value))
-  .map(([key, value]) => {
-    const available = !NOT_AVAILABLE_YET.includes(value);
-    const icon = getIconFromType(PNLMechanisms[key]);
-    return {
-      id: value,
-      type: PNLMechanisms[key],
-      // Shown as the icon's tooltip.
-      name: available ? insertSpaces(value) : `${insertSpaces(value)} (not available yet)`,
-      // data-node-type lets tests find a type's icon by name.
-      icon: (
-        <span data-node-type={value} style={{ display: 'inline-flex', opacity: available ? 1 : 0.35 }}>
-          {icon}
-        </span>
-      ),
-      draggable: available,
-      onNodeDrop: available ? onNodeDrop : undefined,
-    };
-  });
+// The order of the layer-type menu: types that can be added first, then the ones not available
+// yet, each grouped by PsyNeuLink family (from psyneulink's own package layout: processing,
+// its transfer / integrator / objective sub-families, and modulatory learning and control).
+// The menu can't show headings, so each icon's tooltip names its group.
+const GROUPS = [
+  ['Processing', [PNLMechanisms.TRANSFER_MECH, PNLMechanisms.PROCESSING_MECH, PNLMechanisms.INTEGRATOR_MECH]],
+  ['Transfer', [PNLMechanisms.RECURRENT_TRANSFER_MECH, PNLMechanisms.KWTA_MECH, PNLMechanisms.LCA_MECH,
+    PNLMechanisms.CONTRASTIVE_MECH, PNLMechanisms.KOHONEN_MECH]],
+  ['Integrator', [PNLMechanisms.DDM, PNLMechanisms.EPISODIC_MECH]],
+  ['Objective', [PNLMechanisms.OBJ_MECH, PNLMechanisms.COMPARATOR_MECH, PNLMechanisms.PREDICTION_ERROR_MECH]],
+  ['Learning', [PNLMechanisms.LEARNING_MECH, PNLMechanisms.AUTO_LEARNING_MECH, PNLMechanisms.KOHONEN_LEARNING_MECH]],
+  ['Control', [PNLMechanisms.CTRL_MECH, PNLMechanisms.OPT_CTRL_MECH, PNLMechanisms.AGT_CTRL_MECH,
+    PNLMechanisms.LC_CTRL_MECH, PNLMechanisms.GATING_MECH]],
+];
+
+const toNode = ([group, value]) => {
+  const available = !NOT_AVAILABLE_YET.includes(value);
+  const icon = getIconFromType(value);
+  return {
+    id: value,
+    type: value,
+    // Shown as the icon's tooltip, e.g. "Integrator · DDM".
+    name: `${group} · ${insertSpaces(value)}${available ? '' : ' (not available yet)'}`,
+    // data-node-type lets tests find a type's icon by name.
+    icon: (
+      <span data-node-type={value} style={{ display: 'inline-flex', opacity: available ? 1 : 0.35 }}>
+        {icon}
+      </span>
+    ),
+    draggable: available,
+    onNodeDrop: available ? onNodeDrop : undefined,
+  };
+};
+
+const grouped = GROUPS.flatMap(([group, types]) => types.map((type) => [group, type]));
+// Any type missing from GROUPS still shows, at the end, so a new one isn't silently lost.
+const ungrouped = Object.values(PNLMechanisms)
+  .filter((value) => !NOT_CREATABLE.includes(value) && !grouped.some(([, type]) => type === value))
+  .map((value) => ['Other', value]);
+const all = [...grouped, ...ungrouped];
+const isAvailable = ([, type]) => !NOT_AVAILABLE_YET.includes(type);
+const nodes = [...all.filter(isAvailable), ...all.filter((entry) => !isAvailable(entry))].map(toNode);
 
 export const leftSideBarNodes = [
   {

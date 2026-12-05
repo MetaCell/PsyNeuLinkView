@@ -124,8 +124,13 @@ test.describe.serial('Building a model from scratch', () => {
     expect(offered.filter((o) => o.draggable).map((o) => o.type).sort()).toEqual([...CREATABLE].sort());
     expect(offered.filter((o) => !o.draggable).map((o) => o.type).sort()).toEqual([...NOT_AVAILABLE_YET].sort());
     for (const type of NOT_OFFERED) expect(offered.map((o) => o.type)).not.toContain(type);
+    // Types that can be added come first, then the ones not available yet.
+    const lastAvailable = offered.map((o) => o.draggable).lastIndexOf(true);
+    const firstUnavailable = offered.map((o) => o.draggable).indexOf(false);
+    expect(lastAvailable).toBeLessThan(firstUnavailable);
+    // The tooltip names the type and its group.
     await win.locator('[data-node-type="GatingMechanism"]').hover();
-    await expect(win.getByRole('tooltip')).toContainText('Gating Mechanism (not available yet)');
+    await expect(win.getByRole('tooltip')).toContainText('Control · Gating Mechanism (not available yet)');
   });
 
   test('builds a composition with two linked layers', async () => {
