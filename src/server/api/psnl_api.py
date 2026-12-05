@@ -227,8 +227,16 @@ class APIHandler():
         return results
 
     def saveModel(self, path, model):
-        if self.filepath is None:
-            self.filepath = path
-        self.generatedSource = self.modelParser.save_model(model)
-        write_file_safely(self.filepath, self.generatedSource)
+        """Save As: writes the model to path, never to the open file, and works on path from
+        then on. With a script open and only parameter changes in the app ("__edits"), the
+        copy is that script with the changes written in, so nothing is lost. Otherwise (no
+        script, or structural changes) the copy is generated from the app's model."""
+        edits = model.pop('__edits', None) if isinstance(model, dict) else None
+        if isinstance(edits, list) and self.scriptLoaded():
+            source = self.modelParser.apply_edits(edits) if edits else self.modelParser.fst.dumps()
+        else:
+            source = self.modelParser.save_model(model)
+            self.generatedSource = source
+        write_file_safely(path, source)
+        self.filepath = path
         return True

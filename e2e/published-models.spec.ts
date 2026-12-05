@@ -225,6 +225,33 @@ test.describe.serial('A published model: Cohen & Huston (1994) Stroop', () => {
     await expect.poll(() => changedLines(before, fs.readFileSync(model, 'utf8')), { timeout: 10_000 })
       .toEqual(['    hetero=-3.0,']);
   });
+  test('Save As writes the script to the new file, and leaves the open one alone', async () => {
+    const before = fs.readFileSync(model, 'utf8');
+    const copy = path.join(work, 'Stroop copy.py');
+    await win.evaluate(() => { (window as any).__rpc = []; });
+    // What File > Save model sends once the user picked a file in the save dialog.
+    await win.evaluate((p) => {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      require('electron').ipcRenderer.emit('fromMain', {}, { type: 'save_file_as', payload: p });
+    }, copy);
+    await expect.poll(() => win.evaluate(() => (window as any).__rpc.map((d: any) => d.type)), { timeout: 60_000 })
+      .toContain('python_model_updated');
+    // The copy is the script itself (with the values changed in the app written in), not a
+    // version regenerated from the diagram; the open file is untouched.
+    expect(fs.readFileSync(copy, 'utf8')).toBe(before);
+    expect(fs.readFileSync(model, 'utf8')).toBe(before);
+    // The app now works on the copy: a value changed next goes into the copy only.
+    await setProperty('TASK', 'Integration_rate', '0.3');
+    await win.evaluate(() => { (window as any).__rpc = []; });
+    await win.getByRole('button', { name: 'Update Model' }).click();
+    await expect.poll(() => win.evaluate(() => (window as any).__rpc.map((d: any) => d.type)), { timeout: 60_000 })
+      .toContain('python_model_updated');
+    await expect.poll(() => changedLines(before, fs.readFileSync(copy, 'utf8')), { timeout: 10_000 })
+      .toEqual(['    integration_rate=0.3,']);
+    expect(fs.readFileSync(model, 'utf8')).toBe(before);
+    model = copy;
+  });
+
   test('asks before rewriting the script after a structural change, and Cancel keeps it', async () => {
     const before = fs.readFileSync(model, 'utf8');
     // Add a layer: the layer-type menu is the sidebar's third tool (left column).

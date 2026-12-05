@@ -15,7 +15,7 @@ import { DependenciesDialog } from "./DependenciesDialog";
 import { CondaSelectionDialog } from "./CondaSelectionDialog";
 import { MetaGraphEventTypes } from '../../model/graph/eventsHandler';
 import { PNLSummary, PNLLoggables, PNLDefaults, PNLParameters, PNLWeights, PNLScript } from '../../../constants';
-import { ConfirmRegenerateDialog } from './ConfirmRegenerateDialog';
+import { ConfirmRegenerateDialog, confirmRewriteScript } from './ConfirmRegenerateDialog';
 import {
   openFile,
   loadModel,
@@ -118,10 +118,17 @@ class Layout extends React.Component {
     this.modelHandler.getMetaGraph().removeListener(this.handleMetaGraphChange);
   }
 
-  saveModel = (data) => {
+  saveModel = async (data) => {
+    // Structural changes to a hand-written script: the copy can't be the script with the changes
+    // written in, it would be generated from the diagram, so ask first. (The open file isn't
+    // touched either way.)
+    if (ModelSingleton.wouldRewriteScript() && !(await confirmRewriteScript({ saveAs: true }))) return;
     this.props.setSpinner(true);
+    const model = this.modelHandler.serializeModel();
+    // Parameter changes only: the copy is the script with just those written in (see getEdits).
+    model.__edits = ModelSingleton.getEdits();
     window.api.send("toRPC", {type: rpcMessages.SAVE_MODEL_AS, payload: {
-      model: JSON.stringify(this.modelHandler.serializeModel()),
+      model: JSON.stringify(model),
       path: data
     }});
   }
