@@ -196,11 +196,42 @@ print("RESULT " + json.dumps([float(np.ravel(r)[0]) for r in comp.results]))
     await expect(win.getByText(/^Composition1 results: /).first()).toBeVisible();
   });
 
+  test('a layer dropped on a composition\'s box joins it; one dropped outside doesn\'t', async () => {
+    // Issue #36: a composition contains the nodes inside its box. This used to need opening the
+    // composition first; dropped on the box in the main canvas, a layer only looked inside.
+    await win.getByText('Build', { exact: true }).click();
+    const canvas = win.locator('.canvas-widget').first();
+    const box = (await win.locator('.node[data-nodeid="Composition1"]').boundingBox())!;
+    const canvasBox = (await canvas.boundingBox())!;
+    const before = await layerNames();
+    const drop = async (type: string, x: number, y: number) => {
+      await openTypes();
+      await win.locator('[draggable=true]').filter({ has: win.locator(`[data-node-type="${type}"]`) })
+        .dragTo(canvas, { targetPosition: { x: x - canvasBox.x, y: y - canvasBox.y } });
+      await expect.poll(async () => (await layerNames()).length).toBe(before.length + (type === 'IntegratorMechanism' ? 1 : 2));
+      return (await layerNames()).find((n) => !before.includes(n) && n.startsWith(type))!;
+    };
+    const inside = await drop('IntegratorMechanism', box.x + box.width / 2, box.y + box.height / 2);
+    const outside = await drop('TransferMechanism', canvasBox.x + canvasBox.width - 420, canvasBox.y + canvasBox.height - 120);
+    await win.keyboard.press('Escape');
+    script = await updateModel();
+    const added = plainPython(`
+import json, runpy, sys
+import psyneulink as pnl
+ns = runpy.run_path(sys.argv[1])
+comp = ns["Composition1"]
+print("RESULT " + json.dumps(sorted(n.name for n in comp.nodes)))
+`, script);
+    expect(added).toContain(inside);
+    expect(added).not.toContain(outside);
+  });
+
   test('every layer type the sidebar offers can be built and saved', async () => {
     await win.getByText('Build', { exact: true }).click();
     await win.locator('.node[data-nodeid] .MuiChip-root img').first().click();
     const inside = win.locator('.MuiDialog-container .canvas-widget').first();
     const toAdd = CREATABLE.filter((t) => t !== 'TransferMechanism' && t !== 'ProcessingMechanism');
+    const alreadyInside = (await layerNames()).length;
     // Drop on a grid inside the composition's canvas, sized to it: CI's screens are smaller than
     // a laptop's, and a drop outside the canvas lands on the dialog around it instead.
     const area = (await inside.boundingBox())!;
@@ -212,7 +243,7 @@ print("RESULT " + json.dumps([float(np.ravel(r)[0]) for r in comp.results]))
           y: area.height * (0.3 + 0.25 * Math.floor(i / 4)),
         } });
     }
-    await expect(win.locator('.node[data-nodeid]:has(.primary-node)')).toHaveCount(CREATABLE.length);
+    await expect(win.locator('.node[data-nodeid]:has(.primary-node)')).toHaveCount(alreadyInside + toAdd.length);
     await win.keyboard.press('Escape');
     await win.getByText('Return to parent').click();
     script = await updateModel();
@@ -222,7 +253,7 @@ import json, runpy, sys
 import psyneulink as pnl
 ns = runpy.run_path(sys.argv[1])
 comp = next(v for v in ns.values() if isinstance(v, pnl.Composition))
-print("RESULT " + json.dumps(sorted(type(n).__name__ for n in comp.nodes)))
+print("RESULT " + json.dumps(sorted(set(type(n).__name__ for n in comp.nodes))))
 `, script);
     expect(built).toEqual([...CREATABLE].sort());
   });

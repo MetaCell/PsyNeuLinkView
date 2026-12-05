@@ -44,6 +44,15 @@ export function onNodeDrop(monitor, node, engine) {
   }
 
   metaGraph.addNode(newNodeModel);
+
+  // Dropped on a composition's box in the main canvas: make it part of that composition (the
+  // deepest one under the pointer), as when a node is moved into one (issue #36: a composition
+  // contains the nodes inside its box). It used to stay a loose node that only looked inside,
+  // so the composition stayed empty and couldn't run.
+  if (pnlStore.getState().general.compositionOpened === undefined && clientOffset) {
+    const dropPoint = engine.getRelativeMousePoint({ clientX: clientOffset.x, clientY: clientOffset.y });
+    modelHander.updateModel(newNodeModel, dropPoint.x, dropPoint.y);
+  }
   // The below does not seems it is needed, if uncommented it breaks the composition dialog
   // try to drag and drop a new node and you will see updates are not responsive
   // pnlStore.dispatch(addNodeToModel());
