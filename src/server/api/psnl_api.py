@@ -168,7 +168,22 @@ class APIHandler():
             return response
         return ""
 
+    def scriptLoaded(self):
+        return self.filepath is not None and self.modelParser.fst is not None
+
+    def applyEdits(self, edits):
+        """Writes parameter changes from the app into the model's file, one argument at a time,
+        and rebuilds the model from it. The file is only written if the result builds."""
+        write_file_safely(self.filepath, self.modelParser.apply_edits(edits))
+
     def updateModel(self, model):
+        # Parameter changes only ("__edits", from the app): write just those into the script.
+        # Anything else (structural changes, or a model not loaded from a file) regenerates the
+        # script from the app's model, which loses what the app can't represent.
+        edits = model.pop('__edits', None) if isinstance(model, dict) else None
+        if isinstance(edits, list) and self.scriptLoaded():
+            self.applyEdits(edits)
+            return True
         if self.filepath is None:
             self.filepath = expanduser("~") + "/.untitled-" + str(time()) + ".py"
         write_file_safely(self.filepath, self.modelParser.update_model(model))
@@ -177,7 +192,21 @@ class APIHandler():
     def runModel(self, input_data):
         results = False
         data = json.loads(input_data)
-        if self.updateModel(data['model']):
+        # The app's own version of the model leaves out what it can't represent (weights,
+        # functions, the script's own variables), so it isn't what runs, where avoidable:
+        # - unchanged in the app: rebuild the model from its script, so every run starts fresh;
+        # - only parameters changed (data['edits']): write them into the script one argument at
+        #   a time, then rebuild;
+        # - anything else (structural changes, or no script): updateModel regenerates the script.
+        unedited = data.get('edited') is False and self.scriptLoaded()
+        edits = data.get('edits') if self.scriptLoaded() and not unedited else None
+        if unedited:
+            self.modelParser.reload_model()
+        elif isinstance(edits, list):
+            self.applyEdits(edits)
+        if unedited or isinstance(edits, list):
+            self.modelParser.apply_log_conditions(data['model'])
+        if unedited or isinstance(edits, list) or self.updateModel(data['model']):
             input_type = data['input_type']
             if input_type == utils.InputTypes.RAW.value:
                 inputs = ast.literal_eval(data['input_data'])

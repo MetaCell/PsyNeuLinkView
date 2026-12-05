@@ -112,6 +112,8 @@ const Header = ({openRunModalDialog}) => {
   const updatePythonModel = () => {
     dispatch(setSpinner(true));
     const frontendModel = ModelSingleton.getInstance().serializeModel();
+    // Parameter changes only: the backend writes just those into the script (see getEdits).
+    frontendModel.__edits = ModelSingleton.getEdits();
     window.api.send("toRPC", {type: rpcMessages.UPDATE_PYTHON_MODEL, payload: frontendModel});
   }
 

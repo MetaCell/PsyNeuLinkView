@@ -86,9 +86,15 @@ class Layout extends React.Component {
       window.api.receive("fromRPC", (data) => {
         messageHandler(data, {
           [rpcMessages.MODEL_LOADED]: this.loadModel,
-          [rpcMessages.PYTHON_MODEL_UPDATED]: () => { this.props.setSpinner(false) },
+          [rpcMessages.PYTHON_MODEL_UPDATED]: () => {
+            // The file was just written from the app's model, so they match again.
+            ModelSingleton.markUnedited();
+            this.props.setSpinner(false);
+          },
           [rpcMessages.SEND_RUN_RESULTS]: (data) => {
             const results = JSON.parse(data);
+            // Running wrote any changes made in the app into the model's file: they match again.
+            ModelSingleton.markUnedited();
             this.props.setResults(results);
             this.props.changeView(GUIViews.VIEW);
             this.props.setSpinner(false)
@@ -153,6 +159,8 @@ class Layout extends React.Component {
     const modelTree = this.modelHandler.getTreeModel();
     this.props.setModelTree(modelTree);
     this.props.loadModel(summary);
+    // The model now matches its file: Run can use the file as it is until something changes.
+    ModelSingleton.markUnedited();
     this.props.setSpinner(false);
   }
 
