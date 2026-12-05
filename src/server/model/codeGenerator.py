@@ -1,3 +1,7 @@
+import keyword
+
+import psyneulink as pnl
+
 from utils import PNLTypes, PNLPortTypes
 
 
@@ -165,15 +169,25 @@ class PythonNode:
         return self.pre_src_instructions
 
     def extract_param(self, param):
+        """The Python source for a value from the app's properties panel.
+
+        The panel holds source text ("0.1", "pnl.Logistic(gain=2)"), numbers and booleans, but
+        also plain text that PsyNeuLink gave as a value, e.g. a matrix's "HollowMatrix". Written
+        as is, that text is an undefined name, so a bare name that isn't a Python keyword or a
+        psyneulink attribute is written as a string ('HollowMatrix')."""
         try:
-            # check if a number or a string, otherwise stringify the value
-            if isinstance(param, (bool)):
+            if isinstance(param, bool):
                 return str(param)
-            elif isinstance(param, (int, float, str)):
-                return param
-            else:
-                return str(param)
-        except:
+            if isinstance(param, (int, float)):
+                return repr(param)
+            if isinstance(param, str):
+                text = param.strip()
+                if text.isidentifier() and not keyword.iskeyword(text) and text not in ("True", "False", "None") \
+                        and not hasattr(pnl, text):
+                    return repr(text)
+                return text
+            return str(param)
+        except Exception:
             return ''
 
     def generate_params(self):
@@ -203,6 +217,18 @@ class PythonNode:
         return self.nodeName
 
 
+# Mechanisms that don't take input_ports or output_ports as constructor arguments: the
+# monitoring ones are defined by what they monitor ("must use 'monitor' instead"), and DDM by
+# its input_format ("Only one of input_format and input_ports should be specified"), and
+# ContrastiveHebbianMechanism makes its own output ports ("multiple values for 'output_ports'").
+NO_PORT_ARGUMENTS = {"ObjectiveMechanism", "ComparatorMechanism", "PredictionErrorMechanism", "DDM",
+                     "ContrastiveHebbianMechanism"}
+
+# Constructor arguments PsyNeuLink requires, with the value written when the app has none.
+# (ContrastiveHebbianMechanism fails to build unless all three sizes are given.)
+REQUIRED_ARGUMENTS = {"ContrastiveHebbianMechanism": {"input_size": "1", "hidden_size": "1", "target_size": "1"}}
+
+
 class PythonMechanism(PythonNode):
     def __init__(self, node, pnlClass):
         self.input_ports = []
@@ -216,7 +242,10 @@ class PythonMechanism(PythonNode):
 
     def generate_params(self):
         params_src = super().generate_params()
-        if "ports" in self.node:
+        for argument, default in REQUIRED_ARGUMENTS.get(self.pnlClass, {}).items():
+            if self.extract_param(self.node["class_inputs"].get(argument, "")) == "":
+                params_src += argument + " = " + default + ", "
+        if "ports" in self.node and self.pnlClass not in NO_PORT_ARGUMENTS:
             self.input_ports = [
                 port
                 for port in self.node["ports"]

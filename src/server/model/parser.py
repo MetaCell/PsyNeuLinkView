@@ -322,8 +322,12 @@ class ModelParser:
                         assert True
             else:
                 assignment_deep_search = self.all_assigns.find("name", var_name)
-                if assignment_deep_search:
+                if assignment_deep_search and assignment_deep_search.parent is not node:
                     self.execute_node(assignment_deep_search.parent)
+            # Retry only if that defined the name; otherwise this would retry forever (it did,
+            # ending in "maximum recursion depth exceeded", e.g. for matrix = HollowMatrix).
+            if var_name not in self.localvars and var_name not in self.globalvars:
+                raise NameError(f"name '{var_name}' is not defined, in: {node.dumps().strip()[:200]}") from err
             self.execute_node(node)
 
 
