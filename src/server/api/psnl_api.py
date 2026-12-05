@@ -50,6 +50,9 @@ class APIHandler():
         self._AST = None
         self._filepath = None
         self._modelParser = ps.ModelParser(pnl)
+        # The last source written by regenerating the whole script from the app's model. A
+        # loaded file with any other content was written by hand (see loadScript).
+        self.generatedSource = None
         self.shared_queue = Queue()
         self.shared_queue_lock = threading.RLock()
 
@@ -125,8 +128,11 @@ class APIHandler():
         # Parse the main script (without parsing the dependencies)
         self.modelParser.parse_model(self.ast)
 
-        # Generate and return the model
-        model = self.modelParser.get_graphviz()
+        # Generate and return the model. "Script" tells the app whether the file was written by
+        # hand: regenerating it from the app's model would lose what the app can't represent,
+        # so the app asks first (ConfirmRegenerateDialog).
+        model = dict(self.modelParser.get_graphviz())
+        model[utils.PNLConstants.SCRIPT.value] = {'handwritten': self.ast != self.generatedSource}
         return model
 
     def preload_dependencies(self, filepath):
@@ -186,7 +192,8 @@ class APIHandler():
             return True
         if self.filepath is None:
             self.filepath = expanduser("~") + "/.untitled-" + str(time()) + ".py"
-        write_file_safely(self.filepath, self.modelParser.update_model(model))
+        self.generatedSource = self.modelParser.update_model(model)
+        write_file_safely(self.filepath, self.generatedSource)
         return True
 
     def runModel(self, input_data):
@@ -222,5 +229,6 @@ class APIHandler():
     def saveModel(self, path, model):
         if self.filepath is None:
             self.filepath = path
-        write_file_safely(self.filepath, self.modelParser.save_model(model))
+        self.generatedSource = self.modelParser.save_model(model)
+        write_file_safely(self.filepath, self.generatedSource)
         return True

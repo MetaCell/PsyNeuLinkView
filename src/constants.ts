@@ -29,6 +29,8 @@ export const PNLLoggables = 'Loggables';
 export const PNLParameters = 'Parameters';
 // Each drawn link's weights: [{sender, receiver, matrix}], shown as a tooltip on its arrow.
 export const PNLWeights = 'Weights';
+// About the loaded file: {handwritten: boolean} (see psnl_api.loadScript).
+export const PNLScript = 'Script';
 
 export enum PNLClasses {
   COMPOSITION = 'Composition',

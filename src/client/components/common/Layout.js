@@ -14,7 +14,8 @@ import Visualize from '../views/visualiseView/Visualize';
 import { DependenciesDialog } from "./DependenciesDialog";
 import { CondaSelectionDialog } from "./CondaSelectionDialog";
 import { MetaGraphEventTypes } from '../../model/graph/eventsHandler';
-import { PNLSummary, PNLLoggables, PNLDefaults, PNLParameters, PNLWeights } from '../../../constants';
+import { PNLSummary, PNLLoggables, PNLDefaults, PNLParameters, PNLWeights, PNLScript } from '../../../constants';
+import { ConfirmRegenerateDialog } from './ConfirmRegenerateDialog';
 import {
   openFile,
   loadModel,
@@ -140,10 +141,12 @@ class Layout extends React.Component {
     const loggables = parsedModel[PNLLoggables];
     const parameters = parsedModel[PNLParameters] || {};
     const weights = parsedModel[PNLWeights] || [];
+    const script = parsedModel[PNLScript] || {};
     delete parsedModel[PNLSummary];
     delete parsedModel[PNLLoggables];
     delete parsedModel[PNLParameters];
     delete parsedModel[PNLWeights];
+    delete parsedModel[PNLScript];
     for (let key in parsedModel) {
       parsedModel[key].forEach((node, index, arr) => {
         arr[index] = JSON.parse(node)
@@ -154,6 +157,7 @@ class Layout extends React.Component {
     }
     ModelSingleton.setParameters(parameters);
     ModelSingleton.setWeights(weights);
+    ModelSingleton.setScriptHandwritten(!!script.handwritten);
     ModelSingleton.flushModel(parsedModel, summary, loggables);
     this.modelHandler.getMetaGraph().addListener(this.handleMetaGraphChange)
     const modelTree = this.modelHandler.getTreeModel();
@@ -215,6 +219,7 @@ class Layout extends React.Component {
         <RunModalDialog getMenuItems={this.getMenuItems} />
         <CondaSelectionDialog getMenuItems={this.getMenuItems} />
         <ErrorDialog />
+        <ConfirmRegenerateDialog />
 
         {viewState === GUIViews.EDIT ? (
           <Box>

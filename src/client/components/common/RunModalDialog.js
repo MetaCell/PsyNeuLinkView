@@ -8,6 +8,7 @@ import vars from "../../assets/styles/variables";
 import { messageTypes, rpcMessages } from "../../../nodeConstants";
 import { useSelector, useDispatch } from "react-redux";
 import ModelSingleton from "../../model/ModelSingleton";
+import { confirmRewriteScript } from "./ConfirmRegenerateDialog";
 import { Button, Typography, TextField } from "@mui/material";
 import PlayArrowRoundedIcon from "@mui/icons-material/PlayArrowRounded";
 import { setInputData, setShowRunModalDialog, setSpinner } from "../../redux/actions/general";
@@ -198,7 +199,10 @@ export const RunModalDialog = ({
             border: "2px solid rgba(0, 0, 0, 0.1)",
           }}
           startIcon={<PlayArrowRoundedIcon />}
-          onClick={() => {
+          onClick={async () => {
+            // Structural changes to a hand-written script: running would rewrite it from the
+            // diagram, so ask first (and leave the Run dialog open if the user cancels).
+            if (ModelSingleton.wouldRewriteScript() && !(await confirmRewriteScript())) return;
             sendRunModelRequest();
             onCloseRunModalDialog();
             dispatch(setSpinner(true));

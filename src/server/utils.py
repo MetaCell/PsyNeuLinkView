@@ -73,6 +73,7 @@ class PNLConstants(Enum):
     LOGGABLES = 'Loggables'
     PARAMETERS = 'Parameters'
     WEIGHTS = 'Weights'
+    SCRIPT = 'Script'
     DEFAULTS = 'Defaults'
 
 
