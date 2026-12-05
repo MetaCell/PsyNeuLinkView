@@ -5,6 +5,8 @@ from xml.etree.cElementTree import fromstring
 import ast
 import os
 import importlib.util
+import shutil
+import tempfile
 import sys
 import json
 import threading
@@ -14,6 +16,28 @@ import psyneulink as pnl
 import model.parser as ps
 
 pnls_utils = utils.PNLUtils()
+
+
+def write_file_safely(path, text):
+    """Replaces the file at path with text, all at once: the text goes to a temporary file in the
+    same folder, which then takes the place of the original. If anything fails or the app quits
+    halfway, the original file is left as it was, never empty or half written."""
+    folder = os.path.dirname(os.path.abspath(path))
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix="." + os.path.basename(path) + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        if os.path.exists(path):
+            shutil.copymode(path, tmp)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 class APIHandler():
@@ -147,10 +171,7 @@ class APIHandler():
     def updateModel(self, model):
         if self.filepath is None:
             self.filepath = expanduser("~") + "/.untitled-" + str(time()) + ".py"
-        with open(self.filepath, 'w') as f:
-            f.seek(0)
-            self.modelParser.update_model(f, model)
-            f.close()
+        write_file_safely(self.filepath, self.modelParser.update_model(model))
         return True
 
     def runModel(self, input_data):
@@ -172,8 +193,5 @@ class APIHandler():
     def saveModel(self, path, model):
         if self.filepath is None:
             self.filepath = path
-        with open(self.filepath, 'w') as f:
-            f.seek(0)
-            self.modelParser.save_model(f, model)
-            f.close()
+        write_file_safely(self.filepath, self.modelParser.save_model(model))
         return True

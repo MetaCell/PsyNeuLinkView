@@ -371,7 +371,9 @@ class ModelParser:
         return response
 
 
-    def update_model(self, file, modelJson):
+    def update_model(self, modelJson):
+        """Regenerates the model's source from the diagram and loads it. Returns the new source.
+        The caller writes it to the file, so a failure here never leaves the file half written."""
         oldFST = self.fst
         try:
             newFst = RedBaron("import psyneulink as pnl")
@@ -379,25 +381,37 @@ class ModelParser:
             self.reset_env()
             self.fst = codeGenerator.get_fst()
             self.extract_data_from_model()
-            file.write(self.fst.dumps())
+            return self.fst.dumps()
         except Exception as e:
-            if oldFST:
-                file.write(oldFST.dumps())
-            file.close()
-            raise Exception("Error updating the model\n" + e)
+            self.restore_model(oldFST)
+            raise Exception(f"Error updating the model\n{e}") from e
 
 
-    def save_model(self, file, modelJson):
+    def save_model(self, modelJson):
+        """Like update_model, but generates the source from the diagram alone."""
+        oldFST = self.fst
         try:
             newFst = RedBaron("import psyneulink as pnl")
             codeGenerator = CodeGenerator(modelJson, newFst)
             self.reset_env()
             self.fst = codeGenerator.get_fst()
             self.extract_data_from_model()
-            file.write(self.fst.dumps())
+            return self.fst.dumps()
         except Exception as e:
-            file.close()
-            raise Exception("Error saving the model\n" + e)
+            self.restore_model(oldFST)
+            raise Exception(f"Error saving the model\n{e}") from e
+
+
+    def restore_model(self, oldFST):
+        """After a failed update, load the previous model again so the app keeps working with it."""
+        self.reset_env()
+        if oldFST is None:
+            return
+        try:
+            self.fst = oldFST
+            self.extract_data_from_model()
+        except Exception as e:
+            pnls_utils.logError(f"Could not restore the previous model: {e}")
 
 
     def get_input_object(self):
