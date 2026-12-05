@@ -264,19 +264,31 @@ class ModelParser:
         return self.graphviz_graph
 
 
+    # Room above each top-level composition for its name chip, which the app draws 1.75rem
+    # (28px) above the composition's box. At y=0 the chip ended up behind the app's header,
+    # with the icon that opens the composition unreachable.
+    TOP_MARGIN = 60
+
+    @staticmethod
+    def shift_coordinates(coordinates, dx, dy):
+        """Shifts a Graphviz "x,y" or "x1,y1,x2,y2" string by (dx, dy)."""
+        values = [float(v) for v in coordinates.split(',')]
+        return ','.join(str(v + (dx if i % 2 == 0 else dy)) for i, v in enumerate(values))
+
     def adjust_roots_positions(self):
         spacing = 100
+        dy = self.TOP_MARGIN
         # space the compositions first
         for (idx, comp_string) in enumerate(self.graphviz_graph[PNLTypes.COMPOSITIONS.value]):
             composition = json.loads(comp_string)
-            composition['bb'] = ','.join([str(float(i) + spacing) if ix % 2 == 0 else str(float(i)) for (ix,i) in enumerate(composition['bb'].split(','))])
+            composition['bb'] = self.shift_coordinates(composition['bb'], spacing, dy)
             for (cidx, child) in enumerate(composition['objects']):
                 # if it's a nested composition has a bounding box
                 if 'bb' in child:
-                    composition['objects'][cidx]['bb'] = ','.join([str(float(i) + spacing) if ix % 2 == 0 else str(float(i)) for (ix,i) in enumerate(child['bb'].split(','))])
+                    composition['objects'][cidx]['bb'] = self.shift_coordinates(child['bb'], spacing, dy)
                 # if it's a mechanism it has a position
                 elif 'pos' in child:
-                    composition['objects'][cidx]['pos'] = ','.join([str(float(i) + spacing) if ix % 2 == 0 else str(float(i)) for (ix,i) in enumerate(child['pos'].split(','))])
+                    composition['objects'][cidx]['pos'] = self.shift_coordinates(child['pos'], spacing, dy)
             spacing += 700
             self.graphviz_graph[PNLTypes.COMPOSITIONS.value][idx] = json.dumps(composition)
 
@@ -284,7 +296,7 @@ class ModelParser:
         for (idx, mech_string) in enumerate(self.graphviz_graph[PNLTypes.MECHANISMS.value]):
             mechanism = json.loads(mech_string)
             if 'pos' in mechanism:
-                mechanism['pos'] = ','.join([str(float(i) + spacing) if ix % 2 == 0 else str(float(i)) for (ix,i) in enumerate(mechanism['pos'].split(','))])
+                mechanism['pos'] = self.shift_coordinates(mechanism['pos'], spacing, dy)
                 spacing += 700
                 self.graphviz_graph[PNLTypes.MECHANISMS.value][idx] = json.dumps(mechanism)
 
@@ -392,13 +404,26 @@ class ModelParser:
         return response
 
 
+    def script_variables(self):
+        """{component name: the variable the loaded script assigned it to}, so code generated from
+        the app's model keeps the script's variable names (colors_hidden_layer, not one made
+        from the name "COLORS HIDDEN"). The first top-level assignment of each component wins."""
+        variables = {}
+        for variable in (self.all_assigns_dict or {}):
+            component = self.localvars.get(variable) if isinstance(self.localvars, dict) else None
+            if hasattr(component, "componentType"):
+                variables.setdefault(str(component.name), variable)
+        return variables
+
+
     def update_model(self, modelJson):
         """Regenerates the model's source from the diagram and loads it. Returns the new source.
         The caller writes it to the file, so a failure here never leaves the file half written."""
         oldFST = self.fst
         try:
             newFst = RedBaron("import psyneulink as pnl")
-            codeGenerator = CodeGenerator(modelJson, newFst, self.fst, self.comments, self.all_assigns)
+            codeGenerator = CodeGenerator(modelJson, newFst, self.fst, self.comments, self.all_assigns,
+                                          variables=self.script_variables())
             self.reset_env()
             self.fst = codeGenerator.get_fst()
             self.extract_data_from_model()
@@ -413,7 +438,7 @@ class ModelParser:
         oldFST = self.fst
         try:
             newFst = RedBaron("import psyneulink as pnl")
-            codeGenerator = CodeGenerator(modelJson, newFst)
+            codeGenerator = CodeGenerator(modelJson, newFst, variables=self.script_variables())
             self.reset_env()
             self.fst = codeGenerator.get_fst()
             self.extract_data_from_model()
