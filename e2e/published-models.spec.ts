@@ -225,4 +225,28 @@ test.describe.serial('A published model: Cohen & Huston (1994) Stroop', () => {
     await expect.poll(() => changedLines(before, fs.readFileSync(model, 'utf8')), { timeout: 10_000 })
       .toEqual(['    hetero=-3.0,']);
   });
+  test('asks before rewriting the script after a structural change, and Cancel keeps it', async () => {
+    const before = fs.readFileSync(model, 'utf8');
+    // Add a layer: the layer-type menu is the sidebar's third tool (left column).
+    await win.getByText('Build', { exact: true }).click();
+    // The composition's name chip (its icon opens the composition) is under the header in this
+    // model's first view, so send the click to it directly.
+    await win.locator('.node[data-nodeid] .MuiChip-root img').first().dispatchEvent('click');
+    const buttons = win.locator('.sidebar [role=button]');
+    const column = await buttons.evaluateAll((els) =>
+      els.map((e, i) => [i, e.getBoundingClientRect().x] as [number, number]).filter(([, x]) => x < 45).map(([i]) => i));
+    await buttons.nth(column[2]).click();
+    await win.locator('[draggable=true]').filter({ has: win.locator('[data-node-type="TransferMechanism"]') })
+      .dragTo(win.locator('.MuiDialog-container .canvas-widget').first(), { targetPosition: { x: 200, y: 200 } });
+    await win.keyboard.press('Escape');
+    await win.getByText('Return to parent').click();
+    await win.evaluate(() => { (window as any).__rpc = []; });
+    await win.getByRole('button', { name: 'Update Model' }).click();
+    await expect(win.getByText('Rewrite the script?')).toBeVisible();
+    await win.getByRole('button', { name: 'Cancel' }).click();
+    await expect(win.getByText('Rewrite the script?')).toHaveCount(0);
+    await win.waitForTimeout(1000);
+    expect(await win.evaluate(() => (window as any).__rpc.length)).toBe(0);    // nothing was sent
+    expect(fs.readFileSync(model, 'utf8')).toBe(before);
+  });
 });

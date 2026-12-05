@@ -27,7 +27,21 @@ checks that what the viewer shows and runs is the model in the file:
    and the results again match plain PsyNeuLink.
 6. **Update Model** writes just the changed argument.
 
-The backend's script editing also has Python unit tests, in `src/server/tests`. They need
+7. Adding a layer to it and clicking **Update Model** asks before rewriting the script, and Cancel
+   leaves the file untouched.
+
+`build-a-model.spec.ts` builds a model from scratch the way a user does: it drags a composition
+and two layers from the sidebar, links them with the link tool, saves with **Update Model** (the
+script goes to `~/.untitled-<time>.py`, which the test removes) and runs it. It checks that:
+
+1. The sidebar offers the layer types that can be built, greys out the ones that can't yet
+   (learning, control, and KohonenMechanism, which PsyNeuLink itself can't construct), and doesn't
+   offer PsyNeuLink's internal base classes.
+2. The saved script runs in plain PsyNeuLink and has both layers and the link.
+3. Running in the app gives the same results as plain PsyNeuLink.
+4. Every layer type the sidebar offers can be added, saved, and built by the saved script.
+
+The backend's script editing and code generation also have Python unit tests, in `src/server/tests`. They need
 PsyNeuLink, so CI runs them with the bundled Python right after building it:
 `"$PSNLV_BUILD_DIR/<arch>/python/bin/python3" -m unittest discover -s src/server/tests`.
 
@@ -38,7 +52,8 @@ the comment at the top of that file.
 
 CI (`.github/workflows/macos-app.yml`) runs these against the app installed from the `.dmg`, on
 a fresh macOS runner:
-- **the smoke test and the published model test** on every pull request, release and manual run
+- **the smoke test, the published model test and the build-a-model test** on every pull request,
+  release and manual run
 - **the conda override test** on releases and manual runs. The workflow installs Miniconda in
   `~/miniconda3` and creates a `psnl015` environment from `package/macos/environment.yml`, which
   adds about 3–5 minutes.
