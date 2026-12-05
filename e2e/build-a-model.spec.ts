@@ -213,7 +213,9 @@ print("RESULT " + json.dumps([float(np.ravel(r)[0]) for r in comp.results]))
       await openTypes();
       await win.locator('[draggable=true]').filter({ has: win.locator(`[data-node-type="${type}"]`) })
         .dragTo(inside, { targetPosition: {
-          x: area.width * (0.2 + 0.2 * (i % 4)),
+          // Away from the layer-type menu on the left: the hovered icon's tooltip, shown to its
+          // right, would otherwise catch the drop.
+          x: area.width * (0.45 + 0.13 * (i % 4)),
           y: area.height * (0.3 + 0.25 * Math.floor(i / 4)),
         } });
     }
