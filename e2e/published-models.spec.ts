@@ -139,6 +139,11 @@ test.describe.serial('A published model: Cohen & Huston (1994) Stroop', () => {
     await expect(nodes).toHaveCount(LAYERS.length, { timeout: 60_000 });
     expect(await nodes.evaluateAll((els) => els.map((e) => e.getAttribute('data-nodeid')).sort())).toEqual(LAYERS);
     await expect(win.locator('.treeViewer')).toContainText(COMPOSITION.slice(0, 18));
+    // The composition's name chip, whose icon opens it, sits below the app's header (it used to
+    // be drawn behind it, unreachable).
+    const chip = (await win.locator('.node[data-nodeid] .MuiChip-root').first().boundingBox())!;
+    const header = (await win.locator('.canvas-widget').first().boundingBox())!;
+    expect(chip.y).toBeGreaterThanOrEqual(header.y);
     // 15 links: 11 between layers and each recurrent layer's link to itself, all drawn.
     const links = win.locator('path.link-hover-strip');
     await expect(links).toHaveCount(15);
@@ -256,9 +261,7 @@ test.describe.serial('A published model: Cohen & Huston (1994) Stroop', () => {
     const before = fs.readFileSync(model, 'utf8');
     // Add a layer: the layer-type menu is the sidebar's third tool (left column).
     await win.getByText('Build', { exact: true }).click();
-    // The composition's name chip (its icon opens the composition) is under the header in this
-    // model's first view, so send the click to it directly.
-    await win.locator('.node[data-nodeid] .MuiChip-root img').first().dispatchEvent('click');
+    await win.locator('.node[data-nodeid] .MuiChip-root img').first().click();
     const buttons = win.locator('.sidebar [role=button]');
     const column = await buttons.evaluateAll((els) =>
       els.map((e, i) => [i, e.getBoundingClientRect().x] as [number, number]).filter(([, x]) => x < 45).map(([i]) => i));
