@@ -7,6 +7,7 @@ import {
 import ModelSingleton from '../../../../model/ModelSingleton';
 import {
   getEdgePoint,
+  getSelfLoop,
   updateLinkPoints,
 } from '../../../../services/clippingService';
 import { CallbackTypes } from '@metacell/meta-diagram';
@@ -109,6 +110,7 @@ class CustomLink extends React.Component {
             d={this.props.path}
             data-linkid={this.props.link.getID()}
             style={{
+              fill: 'none',
               pointerEvents: 'auto',
               overflow: 'visible',
               stroke: 'red',
@@ -125,7 +127,7 @@ class CustomLink extends React.Component {
           {...projectionLink}
           d={this.props.path}
           data-linkid={this.props.link.getID()}
-          style={{pointerEvents: 'auto', overflow: 'visible'}}
+          style={{fill: 'none', pointerEvents: 'auto', overflow: 'visible'}}
         />
       </g>
     );
@@ -373,6 +375,18 @@ export class CustomLinkWidget extends DefaultLinkWidget {
 
     const sourcePort = link.getSourcePort();
     const targetPort = link.getTargetPort();
+
+    // A link from a node to itself, e.g. a recurrent layer's recurrent projection: draw it as a
+    // loop on the node (both ends would otherwise be the same point, with no direction).
+    if (targetPort && sourcePort.getParent() === targetPort.getParent() && !sourcePort.getParent().isExpanded) {
+      const { path, tip, beforeTip } = getSelfLoop(sourcePort.getCenter(), 160 / 2, link);
+      return (
+        <g id={link.getID()} data-default-link-test={link.getOptions().testName}>
+          <CustomLink key={`self_loop_${link.getID()}`} path={path} {...this.props} />
+          {this.generateArrow(tip, beforeTip)}
+        </g>
+      );
+    }
 
     const points = [...link.getPoints()];
     if (!sourcePort.getParent().isExpanded) {

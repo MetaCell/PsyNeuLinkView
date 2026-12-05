@@ -112,3 +112,28 @@ export function getEdgePoint(center: Point, target: Point, radius: number, link:
         position: new Point(edgeX, edgeY)
     });
 }
+
+/**
+ * A link from a node to itself (e.g. a RecurrentTransferMechanism's recurrent projection),
+ * drawn as a loop on the right side of the node. Both ends sit on the node's circle (radius), so the
+ * straight-line edge points used for other links don't apply: they would divide by a zero length.
+ * Returns the SVG path and the two points the arrowhead needs: its tip and a point before it.
+ */
+export function getSelfLoop(center: Point, radius: number, link: MetaLinkModel) {
+    const at = (degrees: number, distance: number) => {
+        const a = (degrees * Math.PI) / 180;
+        return new Point(center.x + Math.cos(a) * distance, center.y + Math.sin(a) * distance);
+    };
+    // Angles are clockwise from the right, with y pointing down. The loop sits on the right side,
+    // away from the top and bottom where the diagram's other links usually arrive and leave.
+    const start = at(-25, radius);
+    const end = at(25, radius);
+    const control1 = at(-40, radius + 90);
+    const control2 = at(40, radius + 90);
+    const path = `M${start.x},${start.y} C ${control1.x},${control1.y} ${control2.x},${control2.y} ${end.x},${end.y}`;
+    return {
+        path,
+        tip: new PointModel({link: link, position: end}),
+        beforeTip: new PointModel({link: link, position: control2}),
+    };
+}

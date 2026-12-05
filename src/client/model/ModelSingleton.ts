@@ -32,6 +32,7 @@ import DefaultProcessingMechanism from '../components/views/editView/mechanisms/
 import RecurrentTransferMechanism from '../components/views/editView/mechanisms/RecurrentTransferMechanism/RecurrentTransferMechanism';
 import CompositionInterfaceMechanism from '../components/views/editView/mechanisms/CompositionInterfaceMechanism/CompositionInterfaceMechanism';
 import { MetaPort } from '@metacell/meta-diagram';
+import { summaryKey } from './summaryKey';
 
 class treeNode {
     public metaNode: MetaNodeModel | undefined;
@@ -158,8 +159,7 @@ export default class ModelSingleton {
 
     static getNodeType(nodeName: string) {
         if (ModelSingleton.summaries[nodeName]) {
-            // Note, the replace below is required due to a transformation done by the library PSNL itself
-            return ModelSingleton.summaries[nodeName][nodeName.replaceAll(/(\[|\]|\s)/g, '_')]?.metadata?.type;
+            return ModelSingleton.summaries[nodeName][summaryKey(nodeName)]?.metadata?.type;
         }
         return 'unknown';
     }

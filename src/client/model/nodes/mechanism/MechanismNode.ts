@@ -8,6 +8,7 @@ import { ExtraObject, MechanismToVariant, MetaNodeToOptions } from '../utils';
 import { extractParams } from './utils';
 import ModelSingleton from "../../ModelSingleton";
 import QueryService from "../../../services/queryService";
+import { summaryKey } from "../../summaryKey";
 
 export default class MechanismNode implements IMetaDiagramConverter {
     name: string;
@@ -123,7 +124,7 @@ export default class MechanismNode implements IMetaDiagramConverter {
 
         if (summaries !== undefined && summaries?.hasOwnProperty(this.name)) {
             const summary = summaries[this.name];
-            classParams = extractParams(summary[this.name], classParams, true);
+            classParams = extractParams(summary[summaryKey(this.name)], classParams, true);
         } else {
             classParams = extractParams(defaults, classParams, false);
         }
@@ -152,8 +153,8 @@ export default class MechanismNode implements IMetaDiagramConverter {
         let summary_inputs: any = {};
         let summary_outputs: any = {};
         if (summaries !== undefined && summaries?.hasOwnProperty(this.name)) {
-            summary_inputs = summaries[this.name]?.[this.name]?.['input_ports'];
-            summary_outputs = summaries[this.name]?.[this.name]?.['output_ports'];
+            summary_inputs = summaries[this.name]?.[summaryKey(this.name)]?.['input_ports'];
+            summary_outputs = summaries[this.name]?.[summaryKey(this.name)]?.['output_ports'];
             for (const inputPort in summary_inputs) {
                 const metadata = summary_inputs[inputPort].metadata ? new Map(Object.entries(summary_inputs[inputPort].metadata)) : new Map();
                 ports.push(new MetaPort(

@@ -3,6 +3,7 @@ import { PNLClasses } from '../../../constants';
 import IMetaLinkConverter from './IMetaLinkConverter';
 import MechanismNode from '../nodes/mechanism/MechanismNode';
 import { MetaLink, PortTypes } from '@metacell/meta-diagram';
+import { summaryKey } from '../summaryKey';
 
 
 export default class ProjectionLink implements IMetaLinkConverter {
@@ -37,7 +38,7 @@ export default class ProjectionLink implements IMetaLinkConverter {
     extractPort(port: string, node: MechanismNode, portType: string) {
         let result: string = '';
         if (port !== undefined) {
-            const portToSearch = port?.replaceAll('-', '_')?.replace(portType, node.getName())
+            const portToSearch = port?.replaceAll('-', '_')?.replace(portType, summaryKey(node.getName()))
             node?.getPorts()?.[portType].forEach((outputPort: any) => {
                 if (portToSearch === outputPort) {
                     if (result === '') {
