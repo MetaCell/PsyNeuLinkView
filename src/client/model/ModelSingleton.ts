@@ -66,6 +66,8 @@ export default class ModelSingleton {
     private static generateTreeModel: Function;
     private static summaries: any;
     private static loggables: any;
+    private static parameters: any = {};
+    private static weights: Array<any> = [];
     private static metaRef: React.MutableRefObject<any>;
 
     private constructor(inputModel: any, inputLoggables: any) {
@@ -151,6 +153,25 @@ export default class ModelSingleton {
 
     static getSummaries(): any {
         return ModelSingleton.summaries;
+    }
+
+    // The values the script set, per component: {name: {parameter: Python source}}.
+    static setParameters(parameters: any) {
+        ModelSingleton.parameters = parameters || {};
+    }
+
+    static getParameters(): any {
+        return ModelSingleton.parameters;
+    }
+
+    // Each drawn link's weights: [{sender, receiver, matrix}].
+    static setWeights(weights: Array<any>) {
+        ModelSingleton.weights = weights || [];
+    }
+
+    // The weights of the links from sender to receiver (usually one).
+    static getWeights(sender: string, receiver: string): Array<any> {
+        return ModelSingleton.weights.filter((w: any) => w.sender === sender && w.receiver === receiver);
     }
 
     static setLoggables(loggables: any) {

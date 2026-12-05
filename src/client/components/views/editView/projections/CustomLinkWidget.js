@@ -105,6 +105,17 @@ class CustomLink extends React.Component {
       return (
         <g>
           <path
+            d={this.props.path}
+            className="link-hover-strip"
+            data-sender={this.props.link.getSourcePort()?.getParent()?.getID()}
+            data-receiver={this.props.link.getTargetPort()?.getParent()?.getID()}
+            data-linkid={this.props.link.getID()}
+            stroke="transparent"
+            strokeWidth={12}
+            fill="none"
+            style={{ pointerEvents: 'stroke' }}
+          />
+          <path
             ref={this.path}
             {...projectionLink}
             d={this.props.path}
@@ -122,6 +133,17 @@ class CustomLink extends React.Component {
     }
     return (
       <g>
+        <path
+          d={this.props.path}
+          className="link-hover-strip"
+          data-sender={this.props.link.getSourcePort()?.getParent()?.getID()}
+          data-receiver={this.props.link.getTargetPort()?.getParent()?.getID()}
+          data-linkid={this.props.link.getID()}
+          stroke="transparent"
+          strokeWidth={12}
+          fill="none"
+          style={{ pointerEvents: 'stroke' }}
+        />
         <path
           ref={this.path}
           {...projectionLink}

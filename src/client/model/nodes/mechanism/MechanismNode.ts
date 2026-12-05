@@ -4,7 +4,7 @@ import { PNLClasses, PNLDefaults, PNLLoggables } from "../../../../constants";
 import IMetaDiagramConverter from '../IMetaDiagramConverter';
 import CompositionNode from '../composition/CompositionNode';
 import { MetaNode, MetaPort, PortTypes } from '@metacell/meta-diagram';
-import { ExtraObject, MechanismToVariant, MetaNodeToOptions } from '../utils';
+import { ExtraObject, MechanismToVariant, MetaNodeToOptions, OptionsTypes } from '../utils';
 import { extractParams } from './utils';
 import ModelSingleton from "../../ModelSingleton";
 import QueryService from "../../../services/queryService";
@@ -125,6 +125,18 @@ export default class MechanismNode implements IMetaDiagramConverter {
         if (summaries !== undefined && summaries?.hasOwnProperty(this.name)) {
             const summary = summaries[this.name];
             classParams = extractParams(summary[summaryKey(this.name)], classParams, true);
+            // The summary misses or misplaces many values (e.g. a recurrent layer's
+            // integration_rate and hetero, or its function), so use the values the script set,
+            // read from the live objects, wherever there is one.
+            const scriptValues = ModelSingleton.getParameters()?.[this.name] || {};
+            for (const key in classParams) {
+                if (scriptValues.hasOwnProperty(key)) {
+                    // Values come as Python source ("0.1", "pnl.Logistic()"); switches need a
+                    // real boolean, since the string "False" would count as true.
+                    const isBoolean = OptionsTypes[this.innerClass]?.[key]?.type === 'boolean';
+                    classParams[key] = isBoolean ? scriptValues[key] === 'True' : scriptValues[key];
+                }
+            }
         } else {
             classParams = extractParams(defaults, classParams, false);
         }

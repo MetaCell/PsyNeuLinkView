@@ -8,6 +8,7 @@ import psyneulink as pnl
 from io import StringIO
 from utils import PNLTypes, PNLConstants, extract_defaults, PNLCompositions
 from redbaron import RedBaron
+from model.scriptParameters import script_parameters, link_weights
 from model.modelGraph import ModelGraph
 from model.codeGenerator import CodeGenerator
 import traceback
@@ -105,7 +106,9 @@ class ModelParser:
             PNLTypes.MECHANISMS.value: [],
             PNLTypes.COMPOSITIONS.value: [],
             PNLConstants.SUMMARY.value: {},
-            PNLConstants.LOGGABLES.value: {}
+            PNLConstants.LOGGABLES.value: {},
+            PNLConstants.PARAMETERS.value: {},
+            PNLConstants.WEIGHTS.value: []
         }
         pnl.clear_registry()
 
@@ -160,6 +163,15 @@ class ModelParser:
             self.graphviz_graph[PNLConstants.LOGGABLES.value][str(node.name)] = node.loggable_items
         else:
             self.graphviz_graph[PNLConstants.LOGGABLES.value][str(node.name)] = '{}'
+
+        # The values the script set, from the live object (see scriptParameters.py). Never let
+        # this stop a model from loading.
+        try:
+            self.graphviz_graph[PNLConstants.PARAMETERS.value][str(node.name)] = script_parameters(node)
+        except Exception as e:
+            pnls_utils.logError(f"Could not read the parameters of {node.name}: {e}")
+
+
 
 
     def get_em_nodes(self, em):
@@ -244,6 +256,12 @@ class ModelParser:
     def get_graphviz_graph(self):
         self.generate_graphviz()
         self.adjust_roots_positions()
+        # Each link's weights, for the tooltip on its arrow (see scriptParameters.py).
+        try:
+            self.graphviz_graph[PNLConstants.WEIGHTS.value] = link_weights(
+                self.model_nodes[PNLTypes.COMPOSITIONS.value].values())
+        except Exception as e:
+            pnls_utils.logError(f"Could not read the link weights: {e}")
         return self.graphviz_graph
 
 

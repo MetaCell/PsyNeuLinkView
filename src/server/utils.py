@@ -71,6 +71,8 @@ class PNLTypes(Enum):
 class PNLConstants(Enum):
     SUMMARY = 'Summary'
     LOGGABLES = 'Loggables'
+    PARAMETERS = 'Parameters'
+    WEIGHTS = 'Weights'
     DEFAULTS = 'Defaults'
 
 

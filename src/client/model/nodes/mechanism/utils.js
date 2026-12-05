@@ -52,6 +52,12 @@ const extractFunction = (functionObj, isThisFromSummary) => {
 
 
 const extractPrimitive = (functionObj, isThisFromSummary) => {
+    // The summary sometimes holds a whole object here, e.g. a recurrent layer's
+    // combination_function. The panel and the code generator need a value they can show and
+    // write as code, so leave it blank, as if the script hadn't set it.
+    if (functionObj !== null && typeof functionObj === 'object') {
+        return '';
+    }
     return functionObj;
 }
 

@@ -24,6 +24,11 @@ export enum InputTypes {
 export const PNLSummary = 'Summary';
 export const PNLDefaults = 'Defaults';
 export const PNLLoggables = 'Loggables';
+// The parameter values the model's script set, read from the live PsyNeuLink objects
+// (src/server/model/scriptParameters.py): {component name: {parameter: Python source}}.
+export const PNLParameters = 'Parameters';
+// Each drawn link's weights: [{sender, receiver, matrix}], shown as a tooltip on its arrow.
+export const PNLWeights = 'Weights';
 
 export enum PNLClasses {
   COMPOSITION = 'Composition',

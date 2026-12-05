@@ -14,7 +14,7 @@ import Visualize from '../views/visualiseView/Visualize';
 import { DependenciesDialog } from "./DependenciesDialog";
 import { CondaSelectionDialog } from "./CondaSelectionDialog";
 import { MetaGraphEventTypes } from '../../model/graph/eventsHandler';
-import { PNLSummary, PNLLoggables, PNLDefaults } from '../../../constants';
+import { PNLSummary, PNLLoggables, PNLDefaults, PNLParameters, PNLWeights } from '../../../constants';
 import {
   openFile,
   loadModel,
@@ -132,8 +132,12 @@ class Layout extends React.Component {
     const parsedModel = JSON.parse(data);
     const summary = parsedModel[PNLSummary];
     const loggables = parsedModel[PNLLoggables];
+    const parameters = parsedModel[PNLParameters] || {};
+    const weights = parsedModel[PNLWeights] || [];
     delete parsedModel[PNLSummary];
     delete parsedModel[PNLLoggables];
+    delete parsedModel[PNLParameters];
+    delete parsedModel[PNLWeights];
     for (let key in parsedModel) {
       parsedModel[key].forEach((node, index, arr) => {
         arr[index] = JSON.parse(node)
@@ -142,6 +146,8 @@ class Layout extends React.Component {
     for (let node in summary) {
       summary[node] = JSON.parse(summary[node]);
     }
+    ModelSingleton.setParameters(parameters);
+    ModelSingleton.setWeights(weights);
     ModelSingleton.flushModel(parsedModel, summary, loggables);
     this.modelHandler.getMetaGraph().addListener(this.handleMetaGraphChange)
     const modelTree = this.modelHandler.getTreeModel();
