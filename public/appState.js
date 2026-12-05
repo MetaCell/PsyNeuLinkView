@@ -63,7 +63,7 @@ const appStateFactory = (function(){
             },
             [stateTransitions.FOUND_PNL]: {
                 async transitionActions() {
-                    if (psyneulinkHandler.isPsyneulinkInstalled()) {
+                    if (await psyneulinkHandler.isPsyneulinkInstalled()) {
                         return true;
                     }
                     return false;

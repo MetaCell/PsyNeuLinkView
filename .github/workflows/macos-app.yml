@@ -1,0 +1,120 @@
+name: macOS app
+
+# Builds the one-click macOS app (#181) for Apple Silicon and for Intel, installs each from its
+# .dmg on a clean Mac of that kind the way a user would, and runs the smoke test
+# (e2e/smoke.spec.ts) against the installed app.
+# Releases get each .dmg attached only if its tests passed.
+on:
+  pull_request:
+  release:
+    types:
+      - created
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15          # Apple Silicon (macos-14 is retired)
+            miniconda: MacOSX-arm64
+          - arch: x64
+            runner: macos-15-intel    # Intel
+            miniconda: MacOSX-x86_64
+    name: build-and-test (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}     # a fresh VM for every run
+    # Intel runners are slow: a full run took 58-60 min (the app build alone up to 25 min).
+    # Each test has its own, much shorter limit, so a hung app still fails quickly. Steps that
+    # download or build also have their own limits (2-3x the slowest seen), so a stalled one
+    # fails with its own name instead of running into the job limit.
+    timeout-minutes: 90
+    env:
+      PSNLV_ARCH: ${{ matrix.arch }}
+    steps:
+    # An absolute build folder: upload-artifact rejects paths containing "..". (The `runner`
+    # context isn't available in job-level env, so it's set here.)
+    - name: set build folder
+      run: echo "PSNLV_BUILD_DIR=$RUNNER_TEMP/psnlv-build" >> "$GITHUB_ENV"
+    - uses: actions/checkout@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 18.19
+    - uses: mamba-org/setup-micromamba@v2
+      with:
+        environment-name: build-tools
+        create-args: conda-pack
+        init-shell: bash
+
+    - name: install dependencies
+      timeout-minutes: 20
+      # 10 min per download, not yarn's 30 s: a slow runner once timed out on
+      # @mui/icons-material, a very large package.
+      run: yarn install --frozen-lockfile --network-timeout 600000
+
+    - name: build bundled Python environment (from package/macos/locks)
+      timeout-minutes: 45
+      shell: bash -el {0}
+      run: package/macos/build_python_env.sh
+
+    - name: build app and dmg
+      timeout-minutes: 45
+      run: package/macos/build_app.sh
+
+    - name: install from the dmg into /Applications
+      timeout-minutes: 15
+      run: |
+        DMG=$(ls "$PSNLV_BUILD_DIR"/PsyNeuLinkViewer-*-"$PSNLV_ARCH".dmg)
+        echo "DMG=$DMG" >> "$GITHUB_ENV"
+        MNT=$(hdiutil attach -nobrowse -readonly "$DMG" | awk -F'\t' '/\/Volumes\//{print $NF}')
+        # ditto, like dragging it in Finder: keeps modification times (cp -R doesn't).
+        ditto "$MNT/PsyNeuLink Viewer.app" "/Applications/PsyNeuLink Viewer.app"
+        hdiutil detach "$MNT"
+        codesign --verify --deep --strict "/Applications/PsyNeuLink Viewer.app"
+        du -sh "$DMG" "/Applications/PsyNeuLink Viewer.app"
+
+    # Releases and manual runs also test "Select Conda Environment" (e2e/conda-override.spec.ts)
+    # against a conda env with a supported PsyNeuLink, installed the way a researcher would.
+    - name: install Miniconda and a PsyNeuLink env (releases and manual runs)
+      timeout-minutes: 20
+      if: github.event_name != 'pull_request'
+      run: |
+        # Retry: a runner once failed to resolve repo.anaconda.com (a brief DNS glitch on the runner).
+        curl -fsSL --retry 5 --retry-all-errors --retry-delay 15 --connect-timeout 30 \
+          -o "$RUNNER_TEMP/miniconda.sh" https://repo.anaconda.com/miniconda/Miniconda3-latest-${{ matrix.miniconda }}.sh
+        bash "$RUNNER_TEMP/miniconda.sh" -b -p "$HOME/miniconda3"
+        "$HOME/miniconda3/bin/conda" tos accept --override-channels \
+          --channel https://repo.anaconda.com/pkgs/main --channel https://repo.anaconda.com/pkgs/r || true
+        "$HOME/miniconda3/bin/conda" env create -q -n psnl015 -f package/macos/environment.yml
+        echo "PSNLV_CONDA_ENV=psnl015" >> "$GITHUB_ENV"
+
+    - name: Playwright tests on the installed app (smoke test; conda override on releases)
+      timeout-minutes: 25
+      env:
+        PSNLV_APP: /Applications/PsyNeuLink Viewer.app
+      run: yarn test:e2e
+
+    - name: upload smoke test report
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: smoke-test-report-${{ matrix.arch }}
+        path: |
+          e2e-report
+          e2e-results
+          ~/psyneulinkviewer.log*
+        retention-days: 14
+
+    - name: upload dmg
+      uses: actions/upload-artifact@v4
+      with:
+        name: PsyNeuLinkViewer-macos-${{ matrix.arch }}
+        path: ${{ env.DMG }}
+        retention-days: 7
+
+    - name: attach dmg to the release
+      if: github.event_name == 'release'
+      uses: softprops/action-gh-release@v2
+      with:
+        files: ${{ env.DMG }}

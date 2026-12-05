@@ -1,0 +1,29 @@
+name: Unit tests
+
+# Jest unit tests (src/**/*.test.js), e.g. turning a PsyNeuLink model into the viewer's diagram.
+on:
+  pull_request:
+  release:
+    types:
+      - created
+  workflow_dispatch:
+
+jobs:
+  jest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 18.19
+    - name: install dependencies
+      env:
+        ELECTRON_SKIP_BINARY_DOWNLOAD: 1   # not needed for unit tests
+      # 10 min per download, not yarn's 30 s: a slow runner once timed out on
+      # @mui/icons-material, a very large package.
+      run: yarn install --frozen-lockfile --network-timeout 600000
+    - name: run unit tests
+      env:
+        CI: true
+      run: yarn test-no-watch

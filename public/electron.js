@@ -17,6 +17,10 @@ const rpcAPIMessageTypes = require('../src/nodeConstants').rpcAPIMessageTypes;
 const adjustedAppPath = appPath;
 const grpcClient = require('../src/client/grpc/grpcClient').grpcClientFactory.getInstance();
 const psyneulinkHandler = require('../src/client/interfaces/psyneulinkHandler').psyneulinkHandlerFactory.getInstance();
+const { logStage, logStalls } = require('../src/client/interfaces/utils');
+
+logStage('main', `PsyNeuLink Viewer ${app.getVersion()} starting (${process.platform} ${process.arch}, Electron ${process.versions.electron})`);
+logStalls('main');
 
 const {
   default: installExtension,
@@ -57,6 +61,7 @@ async function createWindow() {
     width: 1200,
     height: 800,
     show: false,
+    backgroundColor: '#f1f1f1',   // the splash's grey, so the window never flashes white
     icon: path.join(__dirname, 'logo.png'),
     webPreferences: {
       sandbox: false,
@@ -97,22 +102,19 @@ async function createWindow() {
   let trayMenu = Menu.buildFromTemplate(trayMenuTemplate);
   trayIcon.setContextMenu(trayMenu);
 
-  var splash = new BrowserWindow({
-    width: 800,
-    height: 600,
-    transparent: true,
-    frame: false,
-    alwaysOnTop: true,
-    center: true,
-  });
-
-  splash.loadURL(`file://${__dirname}/splash.html`);
-  splash.center();
-
+  // The splash is the first thing the main window's page shows (public/index.html), not a window
+  // of its own: closing a window makes Chromium wait (glFinish) until the GPU process has drawn
+  // everything queued, which on Macs without a GPU, such as GitHub's runners, froze the app for
+  // 20-46 s at every launch.
   win.once('ready-to-show', () => {
-    splash.close();
+    logStage('main', 'window ready to show');
     win.show();
   });
+  win.webContents.on('did-finish-load', () => logStage('main', 'window loaded'));
+  win.on('unresponsive', () => logStage('main', 'window not responding'));
+  win.on('responsive', () => logStage('main', 'window responding again'));
+  win.webContents.on('render-process-gone', (event, details) =>
+    logStage('main', `window process gone: ${details.reason} (exit code ${details.exitCode})`));
 
   // and load the index.html of the app.
   // win.loadFile("index.html");
@@ -141,6 +143,7 @@ async function createWindow() {
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
 app.whenReady().then(() => {
+  logStage('main', 'Electron ready, opening the window');
   createWindow();
   const isMac = process.platform === 'darwin';
 
@@ -309,10 +312,29 @@ app.on('close', () => {
   psyneulinkHandler.stopServer();
 });
 
+// Stop the Python server before the app exits (including Cmd+Q on macOS), so it doesn't keep
+// running in the background holding port 50051.
+let serverShutDown = false;
+app.on('before-quit', async (event) => {
+  if (serverShutDown) {
+    return;
+  }
+  event.preventDefault();
+  try {
+    await psyneulinkHandler.shutdownServer();
+  } finally {
+    serverShutDown = true;
+    app.quit();
+  }
+});
+
 app.on("activate", () => {
   // On macOS it's common to re-create a window in the app when the
   // dock icon is clicked and there are no other windows open.
-  app.dock.setIcon(path.join(__dirname, 'logo.png'));
+  if (isDev) {
+    // Packaged builds use the app bundle's icon (package/macos/assets/PsyNeuLinkViewer.icns).
+    app.dock.setIcon(path.join(__dirname, 'logo.png'));
+  }
   app.dock.bounce();
   if (BrowserWindow.getAllWindows().length === 0) {
     createWindow();
@@ -329,7 +351,10 @@ async function checkDependenciesAndStartServer() {
   let transitions = [stateTransitions.FOUND_PNL, stateTransitions.INSTALL_VIEWER_DEP, stateTransitions.START_SERVER];
 
   while (counter < transitions.length) {
+    const stepStart = Date.now();
+    logStage('main', `${transitions[counter]}: starting`);
     let conditionMet = await appState.transitions[transitions[counter]].next();
+    logStage('main', `${transitions[counter]}: ${conditionMet ? 'done' : 'failed'} in ${((Date.now() - stepStart) / 1000).toFixed(1)} s`);
     switch (transitions[counter]) {
       case stateTransitions.FOUND_PNL:
         if (conditionMet) {
@@ -354,15 +379,31 @@ async function checkDependenciesAndStartServer() {
             'method': rpcAPIMessageTypes.GET_INITIAL_VALUES,
             'params': undefined,
           }
+          const askedAt = Date.now();
+          logStage('main', 'asking the backend for the initial values');
           // eslint-disable-next-line no-loop-func
           grpcClient.apiCall(request, (response) => {
+              logStage('main', `initial values received after ${((Date.now() - askedAt) / 1000).toFixed(1)} s`);
               const parsedResponse = JSON.parse(response.getGenericjson())
               win.webContents.send("fromMain", {type: messageTypes.SERVER_STARTED, payload: parsedResponse});
               Menu.getApplicationMenu().getMenuItemById('open-dialog').enabled = true;
           // eslint-disable-next-line no-loop-func
           }, (error) => {
+            logStage('main', `initial values failed after ${((Date.now() - askedAt) / 1000).toFixed(1)} s: ${error.code} ${error.details || error.message}`);
             win.webContents.send("fromRPC", {type: rpcMessages.BACKEND_ERROR, payload: error});
-          });
+          // Wait for the (possibly just restarted) server to accept the call, but never forever:
+          // without a deadline a stalled call left the window on its loading overlay. Generous,
+          // because on a slow Mac's first launch computing the initial values alone can take
+          // well over a minute.
+          }, { waitForReady: true, deadline: Date.now() + 5 * 60 * 1000 });
+        } else {
+          // Without this the startup spinner would run forever.
+          win.webContents.send("fromRPC", {type: rpcMessages.BACKEND_ERROR, payload: {
+            message: 'PsyNeuLink could not be started',
+            stack: 'The Python backend of the viewer stopped before it was ready. Details are in ' +
+              'psyneulinkviewer.log in your home folder. If another copy of the viewer is open, ' +
+              'quit it and try again.'
+          }});
         }
         break;
       default:
@@ -386,6 +427,7 @@ ipcMain.on("toMain", async (event, args) => {
       await checkDependenciesAndStartServer();
       break;
     case messageTypes.FRONTEND_READY:
+      logStage('main', 'window reported ready');
       await appState.transitions[stateTransitions.FRONTEND_READY].next();
       await checkDependenciesAndStartServer();
       break;
