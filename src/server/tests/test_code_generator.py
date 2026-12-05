@@ -111,6 +111,47 @@ class GeneratedScriptsTest(unittest.TestCase):
         self.assertEqual(float(composition.results[-1][0][0]), 2.0)
 
 
+def layers_model(names, links=()):
+    """A composition with one ProcessingMechanism per name, and links between them."""
+    model = {"Composition": [{"id": "My Model", "name": "My Model", "graphPath": ["My Model"],
+                              "class_inputs": {"pnlClass": "Composition"}}],
+             "Projection": [{"id": f"link{i}", "name": f"link {i}", "source": a, "target": b,
+                             "sourcePort": {"name": "OutputPort_0"}, "targetPort": {"name": "InputPort_0"}}
+                            for i, (a, b) in enumerate(links)],
+             "ProcessingMechanism": [{"id": n, "name": n, "graphPath": ["My Model", n],
+                                      "class_inputs": {"pnlClass": "ProcessingMechanism"}} for n in names]}
+    return model
+
+
+class VariableNamesTest(unittest.TestCase):
+    def test_names_that_arent_valid_variables(self):
+        # Spaces, dashes, a leading digit, a Python keyword, the names the script itself uses
+        # (pnl, np), and a quote: each layer still gets its own valid variable and its exact name.
+        names = ["WORDS HIDDEN", "ProcessingMechanism-0", "2nd layer", "lambda", "pnl", "np", "it's"]
+        source = generate(layers_model(names, links=[("WORDS HIDDEN", "2nd layer")]))
+        namespace = run(source)
+        composition = next(v for v in namespace.values() if isinstance(v, pnl.Composition))
+        self.assertEqual(sorted(n.name for n in composition.nodes), sorted(names))
+        self.assertEqual(str(composition.name), "My Model")
+        self.assertIn("WORDS_HIDDEN = pnl.ProcessingMechanism(", source)
+        self.assertIn("name = 'WORDS HIDDEN'", source)
+
+    def test_names_that_convert_to_the_same_variable_get_different_ones(self):
+        source = generate(layers_model(["A B", "A-B", "A_B"]))
+        composition = next(v for v in run(source).values() if isinstance(v, pnl.Composition))
+        self.assertEqual(sorted(n.name for n in composition.nodes), ["A B", "A-B", "A_B"])
+
+    def test_keeps_the_scripts_own_variables(self):
+        model = layers_model(["COLORS HIDDEN", "RESPONSE"], links=[("COLORS HIDDEN", "RESPONSE")])
+        source = CodeGenerator(model, RedBaron("import psyneulink as pnl"),
+                               variables={"COLORS HIDDEN": "colors_hidden_layer", "RESPONSE": "response_layer",
+                                          "My Model": "Bidirectional_Stroop"}).get_fst().dumps()
+        self.assertIn("colors_hidden_layer = pnl.ProcessingMechanism(", source)
+        self.assertIn("Bidirectional_Stroop.add_node(response_layer)", source)
+        self.assertIn("sender = colors_hidden_layer", source)
+        run(source)
+
+
 class UndefinedNamesTest(unittest.TestCase):
     def test_an_undefined_name_fails_with_a_clear_error(self):
         # Used to retry the line forever: "maximum recursion depth exceeded".

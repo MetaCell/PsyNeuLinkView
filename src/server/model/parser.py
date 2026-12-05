@@ -404,13 +404,26 @@ class ModelParser:
         return response
 
 
+    def script_variables(self):
+        """{component name: the variable the loaded script assigned it to}, so code generated from
+        the app's model keeps the script's variable names (colors_hidden_layer, not one made
+        from the name "COLORS HIDDEN"). The first top-level assignment of each component wins."""
+        variables = {}
+        for variable in (self.all_assigns_dict or {}):
+            component = self.localvars.get(variable) if isinstance(self.localvars, dict) else None
+            if hasattr(component, "componentType"):
+                variables.setdefault(str(component.name), variable)
+        return variables
+
+
     def update_model(self, modelJson):
         """Regenerates the model's source from the diagram and loads it. Returns the new source.
         The caller writes it to the file, so a failure here never leaves the file half written."""
         oldFST = self.fst
         try:
             newFst = RedBaron("import psyneulink as pnl")
-            codeGenerator = CodeGenerator(modelJson, newFst, self.fst, self.comments, self.all_assigns)
+            codeGenerator = CodeGenerator(modelJson, newFst, self.fst, self.comments, self.all_assigns,
+                                          variables=self.script_variables())
             self.reset_env()
             self.fst = codeGenerator.get_fst()
             self.extract_data_from_model()
@@ -425,7 +438,7 @@ class ModelParser:
         oldFST = self.fst
         try:
             newFst = RedBaron("import psyneulink as pnl")
-            codeGenerator = CodeGenerator(modelJson, newFst)
+            codeGenerator = CodeGenerator(modelJson, newFst, variables=self.script_variables())
             self.reset_env()
             self.fst = codeGenerator.get_fst()
             self.extract_data_from_model()
