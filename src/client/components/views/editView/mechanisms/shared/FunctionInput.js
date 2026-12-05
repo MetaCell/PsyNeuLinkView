@@ -361,7 +361,10 @@ const FunctionInput = ({ label, ...props }) => {
   const classes = useStyles();
   const textRef = React.useRef();
   const functionKey = label;
-  const optionType = props.value.substring(0, props.value.indexOf('('));
+  // Expects source text such as "pnl.Logistic(gain=1.0)". Anything else (a value the panel
+  // couldn't read) shows as empty rather than crashing the window.
+  const value = typeof props.value === 'string' ? props.value : '';
+  const optionType = value.substring(0, value.indexOf('('));
   const typeResult = allTypes.find((type) =>
     optionType.toLowerCase().includes(type)
   );
@@ -369,7 +372,7 @@ const FunctionInput = ({ label, ...props }) => {
     typeResult !== '' ? 'custom-function' : 'not-specified'
   );
 
-  const [code, setCode] = React.useState(() => props.value ?? '');
+  const [code, setCode] = React.useState(() => value);
 
   const onChartFilterChange = useCallback(
     (event) => {

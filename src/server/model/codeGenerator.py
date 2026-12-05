@@ -1,8 +1,52 @@
+import keyword
+import re
+
+import psyneulink as pnl
+
 from utils import PNLTypes, PNLPortTypes
 
 
+class VariableNames:
+    """The Python variable each component gets in generated code.
+
+    Components are identified by their name, which needn't be a valid variable name ("WORDS
+    HIDDEN", "ProcessingMechanism-0", "2nd layer"). A variable the loaded script already used for
+    a component is kept (preferred: {name: variable}); otherwise the name is converted the way
+    PsyNeuLink does (anything but letters, digits and _ becomes _, and a leading digit gets a
+    leading _). Python keywords and the names the generated script itself relies on (pnl, np,
+    psyneulink) are avoided, and a name that converts to a variable already in use gets a
+    suffix (_2, _3, ...), so two components never share one."""
+
+    RESERVED = set(keyword.kwlist) | {"pnl", "np", "psyneulink"}
+
+    def __init__(self, preferred=None):
+        self.preferred = preferred or {}
+        self.by_name = {}
+        self.taken = set(self.RESERVED)
+
+    @staticmethod
+    def from_name(name):
+        variable = re.sub(r"[^a-zA-Z0-9_]", "_", re.sub(r"^([^a-zA-Z_])", r"_\1", str(name)))
+        return variable or "_"
+
+    def __call__(self, name):
+        name = str(name)
+        if name not in self.by_name:
+            variable = self.preferred.get(name)
+            if not (variable and variable.isidentifier() and variable not in self.taken):
+                variable = self.from_name(name)
+            base, n = variable, 2
+            while variable in self.taken:
+                variable, n = f"{base}_{n}", n + 1
+            self.taken.add(variable)
+            self.by_name[name] = variable
+        return self.by_name[name]
+
+
 class CodeGenerator:
-    def __init__(self, serialisedModel, fst, oldFST=None, comments=[], assigns=None):
+    def __init__(self, serialisedModel, fst, oldFST=None, comments=[], assigns=None, variables=None):
+        # variables: {component name: the variable the loaded script used for it}, kept as is.
+        PythonNode.names = VariableNames(variables)
         self.fst = fst
         self.prevFST = oldFST
         self.comments = comments
@@ -66,24 +110,24 @@ class CodeGenerator:
         for mechanism in self.mechanisms:
             if mechanism.get_parent() is not None:
                 self.instructions.append(
-                    mechanism.get_parent() + ".add_node(" + mechanism.get_name() + ")"
+                    PythonNode.names(mechanism.get_parent()) + ".add_node(" + mechanism.get_variable() + ")"
                 )
         self.add_new_lines()
         for projection in self.projections:
             if projection.get_parent() is not None:
                 self.instructions.append(
-                    projection.get_parent()
+                    PythonNode.names(projection.get_parent())
                     + ".add_projection("
-                    + projection.get_name()
+                    + projection.get_variable()
                     + ")"
                 )
         self.add_new_lines()
         for composition in self.compositions:
             if composition.get_parent() is not None:
                 self.instructions.append(
-                    composition.get_parent()
+                    PythonNode.names(composition.get_parent())
                     + ".add_node("
-                    + composition.get_name()
+                    + composition.get_variable()
                     + ")"
                 )
         self.add_new_lines()
@@ -111,6 +155,9 @@ class CodeGenerator:
 
 
 class PythonNode:
+    # The variable of each component, shared by all nodes of one generation (see CodeGenerator).
+    names = VariableNames()
+
     def __init__(self, node, pnlClass, params_to_skip=["pnlClass", "Loggables"]):
         self.node = node
         self.pnlClass = pnlClass
@@ -132,9 +179,12 @@ class PythonNode:
             return src[:-2]
         return src
 
+    def get_variable(self):
+        return PythonNode.names(self.nodeName)
+
     def generate_python_src(self):
         src = (
-            self.node["name"]
+            self.get_variable()
             + " = "
             + "pnl."
             + self.pnlClass
@@ -152,7 +202,7 @@ class PythonNode:
             for loggable in self.node["class_inputs"]["Loggables"]:
                 if self.node["class_inputs"]["Loggables"][loggable] != "OFF":
                     self.post_src_instructions.append(
-                        self.node["name"]
+                        self.get_variable()
                         + ".log.set_log_conditions('"
                         + loggable
                         + "')"
@@ -165,15 +215,25 @@ class PythonNode:
         return self.pre_src_instructions
 
     def extract_param(self, param):
+        """The Python source for a value from the app's properties panel.
+
+        The panel holds source text ("0.1", "pnl.Logistic(gain=2)"), numbers and booleans, but
+        also plain text that PsyNeuLink gave as a value, e.g. a matrix's "HollowMatrix". Written
+        as is, that text is an undefined name, so a bare name that isn't a Python keyword or a
+        psyneulink attribute is written as a string ('HollowMatrix')."""
         try:
-            # check if a number or a string, otherwise stringify the value
-            if isinstance(param, (bool)):
+            if isinstance(param, bool):
                 return str(param)
-            elif isinstance(param, (int, float, str)):
-                return param
-            else:
-                return str(param)
-        except:
+            if isinstance(param, (int, float)):
+                return repr(param)
+            if isinstance(param, str):
+                text = param.strip()
+                if text.isidentifier() and not keyword.iskeyword(text) and text not in ("True", "False", "None") \
+                        and not hasattr(pnl, text):
+                    return repr(text)
+                return text
+            return str(param)
+        except Exception:
             return ''
 
     def generate_params(self):
@@ -184,7 +244,7 @@ class PythonNode:
             if param_value != "":
                 params_src += param + " = " + param_value + ", "
         if "name" not in params:
-            params_src += "name = '" + self.node["name"] + "', "
+            params_src += "name = " + repr(str(self.node["name"])) + ", "
         return params_src
 
     def compute_parent(self):
@@ -203,6 +263,18 @@ class PythonNode:
         return self.nodeName
 
 
+# Mechanisms that don't take input_ports or output_ports as constructor arguments: the
+# monitoring ones are defined by what they monitor ("must use 'monitor' instead"), and DDM by
+# its input_format ("Only one of input_format and input_ports should be specified"), and
+# ContrastiveHebbianMechanism makes its own output ports ("multiple values for 'output_ports'").
+NO_PORT_ARGUMENTS = {"ObjectiveMechanism", "ComparatorMechanism", "PredictionErrorMechanism", "DDM",
+                     "ContrastiveHebbianMechanism"}
+
+# Constructor arguments PsyNeuLink requires, with the value written when the app has none.
+# (ContrastiveHebbianMechanism fails to build unless all three sizes are given.)
+REQUIRED_ARGUMENTS = {"ContrastiveHebbianMechanism": {"input_size": "1", "hidden_size": "1", "target_size": "1"}}
+
+
 class PythonMechanism(PythonNode):
     def __init__(self, node, pnlClass):
         self.input_ports = []
@@ -216,7 +288,10 @@ class PythonMechanism(PythonNode):
 
     def generate_params(self):
         params_src = super().generate_params()
-        if "ports" in self.node:
+        for argument, default in REQUIRED_ARGUMENTS.get(self.pnlClass, {}).items():
+            if self.extract_param(self.node["class_inputs"].get(argument, "")) == "":
+                params_src += argument + " = " + default + ", "
+        if "ports" in self.node and self.pnlClass not in NO_PORT_ARGUMENTS:
             self.input_ports = [
                 port
                 for port in self.node["ports"]
@@ -279,11 +354,11 @@ class PythonProjection(PythonNode):
             )
             if self.sender_port is not None:
                 self.pre_src_instructions.append(
-                    self.sender_port["name"]
-                    + " = next(filter(lambda x: x.name == '"
-                    + self.sender_port["name"]
-                    + "', "
-                    + self.sender.get_name()
+                    self.port_variable(self.sender_port)
+                    + " = next(filter(lambda x: x.name == "
+                    + repr(self.sender_port["name"])
+                    + ", "
+                    + self.sender.get_variable()
                     + ".ports()), None)"
                 )
         if (
@@ -300,17 +375,21 @@ class PythonProjection(PythonNode):
             )
             if self.receiver_port is not None:
                 self.pre_src_instructions.append(
-                    self.receiver_port["name"]
-                    + " = next(filter(lambda x: x.name == '"
-                    + self.receiver_port["name"]
-                    + "', "
-                    + self.receiver.get_name()
+                    self.port_variable(self.receiver_port)
+                    + " = next(filter(lambda x: x.name == "
+                    + repr(self.receiver_port["name"])
+                    + ", "
+                    + self.receiver.get_variable()
                     + ".ports()), None)"
                 )
 
+    @staticmethod
+    def port_variable(port):
+        return PythonNode.names("port " + str(port["name"]))
+
     def generate_python_src(self):
         src = (
-            self.nodeName
+            self.get_variable()
             + " = "
             + "pnl.MappingProjection("
             + self.generate_params()
@@ -322,17 +401,17 @@ class PythonProjection(PythonNode):
         params_src = ""
         # check if sender is a port or the mechanism
         if self.sender_port is not None:
-            params_src += "sender = " + self.sender_port["name"] + ", "
+            params_src += "sender = " + self.port_variable(self.sender_port) + ", "
         else:
-            params_src += "sender = " + self.sender.get_name() + ", "
+            params_src += "sender = " + self.sender.get_variable() + ", "
         # check if receiver is a port or the mechanism
         if self.receiver_port is not None:
-            params_src += "receiver = " + self.receiver_port["name"] + ", "
+            params_src += "receiver = " + self.port_variable(self.receiver_port) + ", "
         else:
-            params_src += "receiver = " + self.receiver.get_name() + ", "
+            params_src += "receiver = " + self.receiver.get_variable() + ", "
         # return params with trailing comma removed
         if hasattr(self, "nodeName") and self.nodeName is not None:
-            params_src += "name = '" + self.nodeName + "', "
+            params_src += "name = " + repr(str(self.nodeName)) + ", "
         return self.clean_trailing_comma(params_src)
 
     def compute_parent(self):

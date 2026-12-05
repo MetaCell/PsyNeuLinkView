@@ -506,6 +506,10 @@ ipcMain.on("toRPC", async (event, args) => {
         if (resultCode === 2) {
           win.webContents.send("fromRPC", {type: rpcMessages.BACKEND_ERROR, payload: response});
         } else {
+          // The app now works on the saved copy: watch it instead of the file it was opened from.
+          watch(args.payload.path, (e) => {
+            win.webContents.send("fromMain", {type: messageTypes.FILE_UPDATED, payload: args.payload.path});
+          });
           win.webContents.send("fromRPC", {type: rpcMessages.PYTHON_MODEL_UPDATED, payload: response});
         }
       }, (error) => {

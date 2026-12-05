@@ -32,6 +32,7 @@ import DefaultProcessingMechanism from '../components/views/editView/mechanisms/
 import RecurrentTransferMechanism from '../components/views/editView/mechanisms/RecurrentTransferMechanism/RecurrentTransferMechanism';
 import CompositionInterfaceMechanism from '../components/views/editView/mechanisms/CompositionInterfaceMechanism/CompositionInterfaceMechanism';
 import { MetaPort } from '@metacell/meta-diagram';
+import { summaryKey } from './summaryKey';
 
 class treeNode {
     public metaNode: MetaNodeModel | undefined;
@@ -65,6 +66,11 @@ export default class ModelSingleton {
     private static generateTreeModel: Function;
     private static summaries: any;
     private static loggables: any;
+    private static parameters: any = {};
+    private static weights: Array<any> = [];
+    private static savedFingerprint: string | null = null;
+    private static savedModel: any = null;
+    private static scriptHandwritten: boolean = false;
     private static metaRef: React.MutableRefObject<any>;
 
     private constructor(inputModel: any, inputLoggables: any) {
@@ -152,14 +158,133 @@ export default class ModelSingleton {
         return ModelSingleton.summaries;
     }
 
+    // The values the script set, per component: {name: {parameter: Python source}}.
+    static setParameters(parameters: any) {
+        ModelSingleton.parameters = parameters || {};
+    }
+
+    static getParameters(): any {
+        return ModelSingleton.parameters;
+    }
+
+    /**
+     * What the model means, without how it's laid out: each node's name, parameters and ports
+     * and each link's ends. Positions, selection and logging choices are left out.
+     */
+    static fingerprint(model: any): string {
+        const portIds = (ports: any) => (ports || []).map((p: any) => `${p.type}:${p.name ?? p.id}`).sort();
+        const end = (port: any) => (port && typeof port === 'object' ? port.name ?? port.id : port);
+        const result: any = {};
+        Object.keys(model || {}).sort().forEach((kind) => {
+            result[kind] = (model[kind] || []).map((node: any) => {
+                if (kind === PNLClasses.PROJECTION) {
+                    return [node.source, end(node.sourcePort), node.target, end(node.targetPort)];
+                }
+                const { [PNLLoggables]: _logging, ...inputs } = node.class_inputs || {};
+                return [node.id, node.name, (node.graphPath || []).join('/'), inputs, portIds(node.ports)];
+            }).map((entry: any) => JSON.stringify(entry)).sort();
+        });
+        return JSON.stringify(result);
+    }
+
+    /** Records the model as it is now as matching its file, e.g. right after loading it. */
+    static markUnedited() {
+        try {
+            const model = ModelSingleton.getInstance().serializeModel();
+            ModelSingleton.savedModel = JSON.parse(JSON.stringify(model));
+            ModelSingleton.savedFingerprint = ModelSingleton.fingerprint(model);
+        } catch (e) {
+            ModelSingleton.savedModel = null;
+            ModelSingleton.savedFingerprint = null;
+        }
+    }
+
+    /**
+     * Whether the model was changed in the app since it was loaded or saved. When unsure, says
+     * yes: an edited model is written back to the file before running, so a wrong "yes" is
+     * safe, while a wrong "no" would run the file without the user's change.
+     */
+    static isEdited(): boolean {
+        if (ModelSingleton.savedFingerprint === null) return true;
+        try {
+            return ModelSingleton.fingerprint(ModelSingleton.getInstance().serializeModel()) !== ModelSingleton.savedFingerprint;
+        } catch (e) {
+            return true;
+        }
+    }
+
+    /**
+     * The parameters changed in the app since the model was loaded or saved:
+     * [{node, param, value}], to be written into the script one argument at a time. null when
+     * that isn't possible: the structure changed (nodes, links or ports added, removed or
+     * renamed), or there's nothing to compare with.
+     */
+    static getEdits(): Array<any> | null {
+        const saved = ModelSingleton.savedModel;
+        if (saved === null) return null;
+        let current: any;
+        try {
+            current = ModelSingleton.getInstance().serializeModel();
+        } catch (e) {
+            return null;
+        }
+        const withoutInputs = (model: any) => {
+            const copy: any = {};
+            Object.keys(model).forEach((kind) => {
+                copy[kind] = (model[kind] || []).map((n: any) => ({ ...n, class_inputs: {} }));
+            });
+            return ModelSingleton.fingerprint(copy);
+        };
+        if (withoutInputs(current) !== withoutInputs(saved)) return null;
+        const edits: Array<any> = [];
+        Object.keys(current).forEach((kind) => {
+            if (kind === PNLClasses.PROJECTION) return;
+            (current[kind] || []).forEach((node: any) => {
+                const before = (saved[kind] || []).find((n: any) => n.id === node.id);
+                const now = node.class_inputs || {};
+                const was = before?.class_inputs || {};
+                Object.keys(now).forEach((param) => {
+                    if (param === PNLLoggables || param === 'pnlClass') return;
+                    if (JSON.stringify(now[param]) !== JSON.stringify(was[param])) {
+                        edits.push({ node: node.id, param, value: now[param] });
+                    }
+                });
+            });
+        });
+        return edits;
+    }
+
+    /** Whether the loaded file was written by hand, not generated by the app. */
+    static setScriptHandwritten(handwritten: boolean) {
+        ModelSingleton.scriptHandwritten = handwritten;
+    }
+
+    /**
+     * Whether Run or Update Model would now rewrite a hand-written script from the app's model:
+     * the model changed in a way that can't be written in one argument at a time (getEdits).
+     * That loses what the app can't represent, so the user is asked first.
+     */
+    static wouldRewriteScript(): boolean {
+        return ModelSingleton.scriptHandwritten && ModelSingleton.isEdited() && ModelSingleton.getEdits() === null;
+    }
+
+    // Each drawn link's weights: [{sender, receiver, matrix}].
+    static setWeights(weights: Array<any>) {
+        ModelSingleton.weights = weights || [];
+    }
+
+    // The weights of the links from sender to receiver (usually one).
+    static getWeights(sender: string, receiver: string): Array<any> {
+        return ModelSingleton.weights.filter((w: any) => w.sender === sender && w.receiver === receiver);
+    }
+
     static setLoggables(loggables: any) {
         ModelSingleton.loggables = loggables;
     }
 
     static getNodeType(nodeName: string) {
         if (ModelSingleton.summaries[nodeName]) {
-            // Note, the replace below is required due to a transformation done by the library PSNL itself
-            return ModelSingleton.summaries[nodeName][nodeName.replaceAll(/(\[|\]|\s)/g, '_')]?.metadata?.type;
+            return ModelSingleton.summaries[nodeName][summaryKey(nodeName)]?.metadata?.type;
         }
         return 'unknown';
     }

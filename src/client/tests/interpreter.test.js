@@ -61,12 +61,10 @@ test('projections', () => {
     ]);
 });
 
-// Known bug: PsyNeuLink names unnamed mechanisms like "ProcessingMechanism-0" and stores them in the
-// summaries as "ProcessingMechanism_0". ModelSingleton.getNodeType only converts brackets and
-// spaces to "_", not "-", so the mechanism's type isn't found and it is dropped from the diagram,
-// and its two projections with it. Adding "-" there brings the node back (11 diagram nodes), but
-// this test still fails, so other lookups (links/ports) need the same fix. Enable once fixed.
-test.skip('KNOWN BUG: auto-named mechanisms (ProcessingMechanism-0) are kept', () => {
+// PsyNeuLink names unnamed mechanisms like "ProcessingMechanism-0" and stores them in the summaries
+// as "ProcessingMechanism_0" (see summaryKey). They used to be dropped from the diagram, with their
+// projections.
+test('auto-named mechanisms (ProcessingMechanism-0) are kept', () => {
     expect(names(testModelSingleton().getModel()[PNLMechanisms.PROCESSING_MECH])).toHaveLength(8);
     expect(mechanism('ProcessingMechanism-0')).toBeDefined();
     expect(testModelSingleton().getMetaGraph().getNodes()).toHaveLength(11);
@@ -75,8 +73,8 @@ test.skip('KNOWN BUG: auto-named mechanisms (ProcessingMechanism-0) are kept', (
 
 // Compositions and mechanisms are both nodes of the diagram graph.
 test('diagram graph nodes', () => {
-    // 3 compositions + 7 mechanisms (11 once the known bug above is fixed)
-    expect(testModelSingleton().getMetaGraph().getNodes()).toHaveLength(10);
+    // 3 compositions + 8 mechanisms
+    expect(testModelSingleton().getMetaGraph().getNodes()).toHaveLength(11);
 });
 
 // Ports come from the summaries.

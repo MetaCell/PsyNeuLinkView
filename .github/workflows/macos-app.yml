@@ -1,8 +1,8 @@
 name: macOS app
 
 # Builds the one-click macOS app (#181) for Apple Silicon and for Intel, installs each from its
-# .dmg on a clean Mac of that kind the way a user would, and runs the smoke test
-# (e2e/smoke.spec.ts) against the installed app.
+# .dmg on a clean Mac of that kind the way a user would, and runs the end-to-end tests in e2e/
+# against the installed app: the smoke test and a published model (Cohen & Huston's Stroop).
 # Releases get each .dmg attached only if its tests passed.
 on:
   pull_request:
@@ -58,6 +58,11 @@ jobs:
       shell: bash -el {0}
       run: package/macos/build_python_env.sh
 
+    # Backend tests that need PsyNeuLink, with the Python that goes into the app.
+    - name: Python unit tests (src/server/tests)
+      timeout-minutes: 10
+      run: '"$PSNLV_BUILD_DIR/$PSNLV_ARCH/python/bin/python3" -m unittest discover -s src/server/tests -v'
+
     - name: build app and dmg
       timeout-minutes: 45
       run: package/macos/build_app.sh
@@ -89,7 +94,7 @@ jobs:
         "$HOME/miniconda3/bin/conda" env create -q -n psnl015 -f package/macos/environment.yml
         echo "PSNLV_CONDA_ENV=psnl015" >> "$GITHUB_ENV"
 
-    - name: Playwright tests on the installed app (smoke test; conda override on releases)
+    - name: Playwright tests on the installed app (smoke test, published model; conda override on releases)
       timeout-minutes: 25
       env:
         PSNLV_APP: /Applications/PsyNeuLink Viewer.app

@@ -14,7 +14,8 @@ import Visualize from '../views/visualiseView/Visualize';
 import { DependenciesDialog } from "./DependenciesDialog";
 import { CondaSelectionDialog } from "./CondaSelectionDialog";
 import { MetaGraphEventTypes } from '../../model/graph/eventsHandler';
-import { PNLSummary, PNLLoggables, PNLDefaults } from '../../../constants';
+import { PNLSummary, PNLLoggables, PNLDefaults, PNLParameters, PNLWeights, PNLScript } from '../../../constants';
+import { ConfirmRegenerateDialog, confirmRewriteScript } from './ConfirmRegenerateDialog';
 import {
   openFile,
   loadModel,
@@ -86,9 +87,15 @@ class Layout extends React.Component {
       window.api.receive("fromRPC", (data) => {
         messageHandler(data, {
           [rpcMessages.MODEL_LOADED]: this.loadModel,
-          [rpcMessages.PYTHON_MODEL_UPDATED]: () => { this.props.setSpinner(false) },
+          [rpcMessages.PYTHON_MODEL_UPDATED]: () => {
+            // The file was just written from the app's model, so they match again.
+            ModelSingleton.markUnedited();
+            this.props.setSpinner(false);
+          },
           [rpcMessages.SEND_RUN_RESULTS]: (data) => {
             const results = JSON.parse(data);
+            // Running wrote any changes made in the app into the model's file: they match again.
+            ModelSingleton.markUnedited();
             this.props.setResults(results);
             this.props.changeView(GUIViews.VIEW);
             this.props.setSpinner(false)
@@ -111,10 +118,17 @@ class Layout extends React.Component {
     this.modelHandler.getMetaGraph().removeListener(this.handleMetaGraphChange);
   }
 
-  saveModel = (data) => {
+  saveModel = async (data) => {
+    // Structural changes to a hand-written script: the copy can't be the script with the changes
+    // written in, it would be generated from the diagram, so ask first. (The open file isn't
+    // touched either way.)
+    if (ModelSingleton.wouldRewriteScript() && !(await confirmRewriteScript({ saveAs: true }))) return;
     this.props.setSpinner(true);
+    const model = this.modelHandler.serializeModel();
+    // Parameter changes only: the copy is the script with just those written in (see getEdits).
+    model.__edits = ModelSingleton.getEdits();
     window.api.send("toRPC", {type: rpcMessages.SAVE_MODEL_AS, payload: {
-      model: JSON.stringify(this.modelHandler.serializeModel()),
+      model: JSON.stringify(model),
       path: data
     }});
   }
@@ -132,8 +146,14 @@ class Layout extends React.Component {
     const parsedModel = JSON.parse(data);
     const summary = parsedModel[PNLSummary];
     const loggables = parsedModel[PNLLoggables];
+    const parameters = parsedModel[PNLParameters] || {};
+    const weights = parsedModel[PNLWeights] || [];
+    const script = parsedModel[PNLScript] || {};
     delete parsedModel[PNLSummary];
     delete parsedModel[PNLLoggables];
+    delete parsedModel[PNLParameters];
+    delete parsedModel[PNLWeights];
+    delete parsedModel[PNLScript];
     for (let key in parsedModel) {
       parsedModel[key].forEach((node, index, arr) => {
         arr[index] = JSON.parse(node)
@@ -142,11 +162,16 @@ class Layout extends React.Component {
     for (let node in summary) {
       summary[node] = JSON.parse(summary[node]);
     }
+    ModelSingleton.setParameters(parameters);
+    ModelSingleton.setWeights(weights);
+    ModelSingleton.setScriptHandwritten(!!script.handwritten);
     ModelSingleton.flushModel(parsedModel, summary, loggables);
     this.modelHandler.getMetaGraph().addListener(this.handleMetaGraphChange)
     const modelTree = this.modelHandler.getTreeModel();
     this.props.setModelTree(modelTree);
     this.props.loadModel(summary);
+    // The model now matches its file: Run can use the file as it is until something changes.
+    ModelSingleton.markUnedited();
     this.props.setSpinner(false);
   }
 
@@ -201,6 +226,7 @@ class Layout extends React.Component {
         <RunModalDialog getMenuItems={this.getMenuItems} />
         <CondaSelectionDialog getMenuItems={this.getMenuItems} />
         <ErrorDialog />
+        <ConfirmRegenerateDialog />
 
         {viewState === GUIViews.EDIT ? (
           <Box>

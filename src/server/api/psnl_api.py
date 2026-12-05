@@ -5,6 +5,8 @@ from xml.etree.cElementTree import fromstring
 import ast
 import os
 import importlib.util
+import shutil
+import tempfile
 import sys
 import json
 import threading
@@ -14,6 +16,28 @@ import psyneulink as pnl
 import model.parser as ps
 
 pnls_utils = utils.PNLUtils()
+
+
+def write_file_safely(path, text):
+    """Replaces the file at path with text, all at once: the text goes to a temporary file in the
+    same folder, which then takes the place of the original. If anything fails or the app quits
+    halfway, the original file is left as it was, never empty or half written."""
+    folder = os.path.dirname(os.path.abspath(path))
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix="." + os.path.basename(path) + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        if os.path.exists(path):
+            shutil.copymode(path, tmp)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 class APIHandler():
@@ -26,6 +50,9 @@ class APIHandler():
         self._AST = None
         self._filepath = None
         self._modelParser = ps.ModelParser(pnl)
+        # The last source written by regenerating the whole script from the app's model. A
+        # loaded file with any other content was written by hand (see loadScript).
+        self.generatedSource = None
         self.shared_queue = Queue()
         self.shared_queue_lock = threading.RLock()
 
@@ -101,8 +128,11 @@ class APIHandler():
         # Parse the main script (without parsing the dependencies)
         self.modelParser.parse_model(self.ast)
 
-        # Generate and return the model
-        model = self.modelParser.get_graphviz()
+        # Generate and return the model. "Script" tells the app whether the file was written by
+        # hand: regenerating it from the app's model would lose what the app can't represent,
+        # so the app asks first (ConfirmRegenerateDialog).
+        model = dict(self.modelParser.get_graphviz())
+        model[utils.PNLConstants.SCRIPT.value] = {'handwritten': self.ast != self.generatedSource}
         return model
 
     def preload_dependencies(self, filepath):
@@ -144,19 +174,46 @@ class APIHandler():
             return response
         return ""
 
+    def scriptLoaded(self):
+        return self.filepath is not None and self.modelParser.fst is not None
+
+    def applyEdits(self, edits):
+        """Writes parameter changes from the app into the model's file, one argument at a time,
+        and rebuilds the model from it. The file is only written if the result builds."""
+        write_file_safely(self.filepath, self.modelParser.apply_edits(edits))
+
     def updateModel(self, model):
+        # Parameter changes only ("__edits", from the app): write just those into the script.
+        # Anything else (structural changes, or a model not loaded from a file) regenerates the
+        # script from the app's model, which loses what the app can't represent.
+        edits = model.pop('__edits', None) if isinstance(model, dict) else None
+        if isinstance(edits, list) and self.scriptLoaded():
+            self.applyEdits(edits)
+            return True
         if self.filepath is None:
             self.filepath = expanduser("~") + "/.untitled-" + str(time()) + ".py"
-        with open(self.filepath, 'w') as f:
-            f.seek(0)
-            self.modelParser.update_model(f, model)
-            f.close()
+        self.generatedSource = self.modelParser.update_model(model)
+        write_file_safely(self.filepath, self.generatedSource)
         return True
 
     def runModel(self, input_data):
         results = False
         data = json.loads(input_data)
-        if self.updateModel(data['model']):
+        # The app's own version of the model leaves out what it can't represent (weights,
+        # functions, the script's own variables), so it isn't what runs, where avoidable:
+        # - unchanged in the app: rebuild the model from its script, so every run starts fresh;
+        # - only parameters changed (data['edits']): write them into the script one argument at
+        #   a time, then rebuild;
+        # - anything else (structural changes, or no script): updateModel regenerates the script.
+        unedited = data.get('edited') is False and self.scriptLoaded()
+        edits = data.get('edits') if self.scriptLoaded() and not unedited else None
+        if unedited:
+            self.modelParser.reload_model()
+        elif isinstance(edits, list):
+            self.applyEdits(edits)
+        if unedited or isinstance(edits, list):
+            self.modelParser.apply_log_conditions(data['model'])
+        if unedited or isinstance(edits, list) or self.updateModel(data['model']):
             input_type = data['input_type']
             if input_type == utils.InputTypes.RAW.value:
                 inputs = ast.literal_eval(data['input_data'])
@@ -170,10 +227,16 @@ class APIHandler():
         return results
 
     def saveModel(self, path, model):
-        if self.filepath is None:
-            self.filepath = path
-        with open(self.filepath, 'w') as f:
-            f.seek(0)
-            self.modelParser.save_model(f, model)
-            f.close()
+        """Save As: writes the model to path, never to the open file, and works on path from
+        then on. With a script open and only parameter changes in the app ("__edits"), the
+        copy is that script with the changes written in, so nothing is lost. Otherwise (no
+        script, or structural changes) the copy is generated from the app's model."""
+        edits = model.pop('__edits', None) if isinstance(model, dict) else None
+        if isinstance(edits, list) and self.scriptLoaded():
+            source = self.modelParser.apply_edits(edits) if edits else self.modelParser.fst.dumps()
+        else:
+            source = self.modelParser.save_model(model)
+            self.generatedSource = source
+        write_file_safely(path, source)
+        self.filepath = path
         return True
