@@ -201,10 +201,16 @@ print("RESULT " + json.dumps([float(np.ravel(r)[0]) for r in comp.results]))
     await win.locator('.node[data-nodeid] .MuiChip-root img').first().click();
     const inside = win.locator('.MuiDialog-container .canvas-widget').first();
     const toAdd = CREATABLE.filter((t) => t !== 'TransferMechanism' && t !== 'ProcessingMechanism');
+    // Drop on a grid inside the composition's canvas, sized to it: CI's screens are smaller than
+    // a laptop's, and a drop outside the canvas lands on the dialog around it instead.
+    const area = (await inside.boundingBox())!;
     for (const [i, type] of toAdd.entries()) {
       await openTypes();
       await win.locator('[draggable=true]').filter({ has: win.locator(`[data-node-type="${type}"]`) })
-        .dragTo(inside, { targetPosition: { x: 100 + (i % 4) * 180, y: 230 + Math.floor(i / 4) * 130 } });
+        .dragTo(inside, { targetPosition: {
+          x: area.width * (0.2 + 0.2 * (i % 4)),
+          y: area.height * (0.3 + 0.25 * Math.floor(i / 4)),
+        } });
     }
     await expect(win.locator('.node[data-nodeid]:has(.primary-node)')).toHaveCount(CREATABLE.length);
     await win.keyboard.press('Escape');
