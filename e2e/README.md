@@ -32,6 +32,12 @@ checks that what the viewer shows and runs is the model in the file:
    the file as new lines after the composition (the rest of the file stays as it was), without
    asking to rewrite the script, and running gives the same results as plain PsyNeuLink.
 
+`canvas-navigation.spec.ts` moves around the Stroop model, which is much taller than the window.
+It checks that the model opens zoomed out to fit (no further than 50%) with its top in view, that
+scrolling pans and Ctrl + scroll zooms around the pointer, that the zoom buttons zoom in and
+out, go back to 100% and fit the whole model, and that opening a composition and coming back
+keeps the view.
+
 `hand-written-scripts.spec.ts` adds to a script where it isn't clear where new lines would go (a
 layer is set twice, once depending on an option). It checks that the app asks before regenerating
 the script, that Cancel leaves the file untouched, and that agreeing (from Run) regenerates it with the new
