@@ -34,7 +34,7 @@ checks that what the viewer shows and runs is the model in the file:
 
 `hand-written-scripts.spec.ts` adds to a script where it isn't clear where new lines would go (a
 layer is set twice, once depending on an option). It checks that the app asks before regenerating
-the script, that Cancel leaves the file untouched, and that agreeing regenerates it with the new
+the script, that Cancel leaves the file untouched, and that agreeing (from Run) regenerates it with the new
 layer and link, in a script that runs in plain PsyNeuLink.
 
 `build-a-model.spec.ts` builds a model from scratch the way a user does: it drags a composition

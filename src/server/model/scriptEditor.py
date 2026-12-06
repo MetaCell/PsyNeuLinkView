@@ -20,12 +20,10 @@ class ScriptEditError(Exception):
 
 def to_source(param, value):
     """The Python source for a value from the app's properties panel, or None to remove it.
-    The panel holds source text ("0.2", "pnl.Logistic(gain=2)"), booleans for switches, None
-    for a value PsyNeuLink left as None, and "" for a cleared field."""
-    if isinstance(value, str) and value.strip() == "":
+    The panel holds source text ("0.2", "pnl.Logistic(gain=2)"), booleans for switches, and
+    "" for a cleared field."""
+    if value is None or (isinstance(value, str) and value.strip() == ""):
         return None
-    if value is None:
-        return "None"
     if isinstance(value, bool):
         return "True" if value else "False"
     if isinstance(value, (int, float)):

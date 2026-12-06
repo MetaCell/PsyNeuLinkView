@@ -4,8 +4,9 @@
  * line (which b would it be?).
  *
  * Checks that the app then asks before regenerating the script from the diagram, that Cancel
- * leaves the file untouched, and that agreeing regenerates it with the new layer and link, in a
- * script that runs in plain PsyNeuLink.
+ * leaves the file untouched, and that agreeing (from Run) regenerates it with the new layer and
+ * link, in a script that runs in plain PsyNeuLink. Also that a new layer doesn't get the name
+ * of one the script already has (TransferMechanism1).
  *
  *   PSNLV_APP="/path/to/PsyNeuLink Viewer.app" yarn test:e2e hand-written-scripts
  */
@@ -21,7 +22,7 @@ const SCRIPT = `import psyneulink as pnl
 
 USE_RECURRENT = False   # an option of the model
 
-a = pnl.TransferMechanism(name='a')
+a = pnl.TransferMechanism(name='TransferMechanism1')
 b = pnl.TransferMechanism(name='b')
 if USE_RECURRENT:
     b = pnl.RecurrentTransferMechanism(name='b')
@@ -106,7 +107,11 @@ test.describe.serial('Adding to a hand-written script', () => {
     await win.locator('[draggable=true]').filter({ has: win.locator('[data-node-type="TransferMechanism"]') })
       .dragTo(canvas, { targetPosition: { x: free!.x - canvasBox.x, y: free!.y - canvasBox.y } });
     await expect(layers).toHaveCount(3);
-    added = (await layers.evaluateAll((els) => els.map((e) => e.getAttribute('data-nodeid')!))).find((n) => !['a', 'b'].includes(n))!;
+    const names = await layers.evaluateAll((els) => els.map((e) => e.getAttribute('data-nodeid')!));
+    added = names.find((n) => !['TransferMechanism1', 'b'].includes(n))!;
+    // The first new TransferMechanism would be TransferMechanism1, which the script already has.
+    expect(added).toMatch(/^TransferMechanism\d+$/);
+    expect(names.filter((n) => n === 'TransferMechanism1')).toHaveLength(1);
     await win.keyboard.press('Escape');
     await (await tool(3)).click();
     await win.locator('.node[data-nodeid="b"]').click();
@@ -125,12 +130,21 @@ test.describe.serial('Adding to a hand-written script', () => {
     expect(fs.readFileSync(model, 'utf8')).toBe(SCRIPT);
   });
 
-  test('agreeing regenerates the script, with the new layer and link', async () => {
-    await updateModel();
+  test('agreeing (here from Run) regenerates the script, with the new layer and link, and runs it', async () => {
+    await win.evaluate(() => { (window as any).__rpc = []; });
+    await win.getByText('Build', { exact: true }).click();
+    await win.getByRole('button', { name: 'Run', exact: true }).click();
+    const dropdowns = win.locator('[aria-haspopup="listbox"]');
+    await dropdowns.nth(0).click();
+    await win.getByRole('option', { name: 'comp', exact: true }).click();
+    await dropdowns.nth(1).click();
+    await win.getByRole('option', { name: 'Insert the PNL model input' }).click();
+    await win.getByPlaceholder('Insert the PNL').fill('[[1.0], [2.0]]');
+    await win.getByRole('button', { name: 'Run your model' }).click();
     await expect(win.getByText('Rewrite the script?')).toBeVisible({ timeout: 60_000 });
     await win.getByRole('button', { name: 'Rewrite the script' }).click();
     await expect.poll(() => win.evaluate(() => (window as any).__rpc.map((d: any) => d.type)), { timeout: 120_000 })
-      .toContain('python_model_updated');
+      .toContain('send_run_results');
     const python = path.join(APP, 'Contents', 'Resources', 'python', 'bin', 'python3');
     const out = execFileSync(python, ['-c', `
 import json, runpy, sys, warnings
