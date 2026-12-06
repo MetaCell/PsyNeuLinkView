@@ -571,7 +571,14 @@ class ModelParser:
 
             self.reset_env()
             self.fst = RedBaron(script)
-            self.extract_data_from_model()
+            try:
+                self.extract_data_from_model()
+            except Exception as e:
+                # PsyNeuLink's exporter doesn't cover every model: for some, the script it writes
+                # doesn't build (e.g. a Stability output port, a custom function on an output port,
+                # an ObjectiveMechanism built inline), even with nothing changed.
+                raise ScriptEditError(f"PsyNeuLink can't write this model back as a script: the script it "
+                                      f"writes doesn't build ({e}). Your file wasn't changed.") from e
             problem = differences(expected, describe(self.all_compositions(), self.standalone_mechanisms())) or \
                 results_differ(expected_results, trial_results(top_level(self.all_compositions()), inputs))
             # The checks ran the new model: build it again, so runs start fresh.
