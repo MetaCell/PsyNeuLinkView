@@ -113,6 +113,39 @@ class RewriteTest(unittest.TestCase):
         self.assertIn("would lose", str(raised.exception))
         self.assertEqual(self.read(path), source)
 
+    def test_a_model_whose_exported_script_doesnt_build_is_refused_and_the_file_left_alone(self):
+        # PsyNeuLink's exporter writes a Stability output port (as in Botvinick et al. 2001, from
+        # its model library) that doesn't build, even with nothing changed. The rewrite must say
+        # so, not fail with PsyNeuLink's own error, and leave the file alone.
+        script = textwrap.dedent("""\
+            import numpy as np
+            import psyneulink as pnl
+
+            a = pnl.TransferMechanism(name='a', input_shapes=2)
+            b = pnl.RecurrentTransferMechanism(
+                name='b', input_shapes=2,
+                output_ports=[pnl.RESULT,
+                              {pnl.NAME: 'ENERGY',
+                               pnl.VARIABLE: (pnl.OWNER_VALUE, 0),
+                               pnl.FUNCTION: pnl.Stability(default_variable=np.array([0.0, 0.0]), metric=pnl.ENERGY,
+                                                           matrix=np.array([[0.0, -4.0], [-4.0, 0.0]]))}])
+            c = pnl.TransferMechanism(name='c', input_shapes=2)
+            comp = pnl.Composition(name='comp', pathways=[[a, b], [c, b]])
+            """)
+        path = os.path.join(self.folder, "energy.py")
+        with open(path, "w") as f:
+            f.write(script)
+        api = psnl_api.APIHandler()
+        api.loadScript(path)
+        with self.assertRaises(ScriptEditError) as raised:
+            api.updateModel({"__edits": [{"move": "node", "node": {"name": "c"}, "from": "comp", "to": None}]})
+        self.assertIn("PsyNeuLink can't write this model back as a script: the script it writes doesn't build",
+                      str(raised.exception))
+        self.assertIn("Your file wasn't changed", str(raised.exception))
+        self.assertEqual(self.read(path), script)
+        # The model is still the one in the file: c is in the composition.
+        self.assertIn("c", [n.name for n in composition(api.modelParser.localvars, "comp").nodes])
+
     def test_additions_that_cant_be_lines_are_rewritten_when_asked(self):
         # Layer b is set twice, once depending on an option: no line can refer to it, so the
         # app asks and sends the additions again with "rewrite".
