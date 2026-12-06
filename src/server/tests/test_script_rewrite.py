@@ -6,6 +6,7 @@ Run with the app's Python (it needs psyneulink and redbaron), from the repositor
 
     python -m unittest discover -s src/server/tests
 """
+import json
 import os
 import runpy
 import shutil
@@ -22,7 +23,7 @@ sys.path.insert(0, SERVER)
 # Graphviz's dot, which loading a model uses, is installed next to the app's Python.
 os.environ["PATH"] = os.path.dirname(sys.executable) + os.pathsep + os.environ.get("PATH", "")
 import api.psnl_api as psnl_api  # noqa: E402
-from model.scriptEditor import ScriptEditError  # noqa: E402
+from model.scriptEditor import CANT_REWRITE, ScriptEditError  # noqa: E402
 from model.scriptParameters import link_weights  # noqa: E402
 
 MODELS = os.path.join(SERVER, "..", "..", "test_models")
@@ -50,6 +51,14 @@ def run(comp, trial=TRIAL, trials=3):
 
 def weights(comp):
     return sorted((w["sender"], w["receiver"], repr(w["matrix"])) for w in link_weights([comp]))
+
+
+def refused(error):
+    """The parts of a refused rewrite's message (CANT_REWRITE, then JSON), which the app shows as
+    a short explanation: {"reason", "instead"}."""
+    message = str(error)
+    assert message.startswith(CANT_REWRITE), message
+    return json.loads(message[len(CANT_REWRITE):])
 
 
 class RewriteTest(unittest.TestCase):
@@ -109,8 +118,11 @@ class RewriteTest(unittest.TestCase):
         api, path, source = self.open(LEARNING)
         with self.assertRaises(ScriptEditError) as raised:
             api.updateModel({"__edits": [{"remove": "link", "link": {"source": "A", "target": "B"}}]})
-        self.assertIn("can't write this model back", str(raised.exception))
-        self.assertIn("would lose", str(raised.exception))
+        refusal = refused(raised.exception)
+        self.assertIn("would lose", refusal["reason"])
+        # What the user could add to the script instead: the link was made by a pathway.
+        self.assertEqual(refusal["instead"], ["comp.remove_projection(next(p for p in comp.projections "
+                                              "if p.sender.owner is A and p.receiver.owner is B))"])
         self.assertEqual(self.read(path), source)
 
     def test_a_model_whose_exported_script_doesnt_build_is_refused_and_the_file_left_alone(self):
@@ -139,9 +151,9 @@ class RewriteTest(unittest.TestCase):
         api.loadScript(path)
         with self.assertRaises(ScriptEditError) as raised:
             api.updateModel({"__edits": [{"move": "node", "node": {"name": "c"}, "from": "comp", "to": None}]})
-        self.assertIn("PsyNeuLink can't write this model back as a script: the script it writes doesn't build",
-                      str(raised.exception))
-        self.assertIn("Your file wasn't changed", str(raised.exception))
+        refusal = refused(raised.exception)
+        self.assertIn("The script PsyNeuLink writes for this model doesn't build", refusal["reason"])
+        self.assertEqual(refusal["instead"], ["comp.remove_node(c)"])
         self.assertEqual(self.read(path), script)
         # The model is still the one in the file: c is in the composition.
         self.assertIn("c", [n.name for n in composition(api.modelParser.localvars, "comp").nodes])

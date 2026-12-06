@@ -178,6 +178,11 @@ ADDED_HEADER = "# Added in PsyNeuLink Viewer"
 # Starts the message when additions can't be written as new lines: the app looks for it to offer
 # regenerating the script instead (CANT_ADD_LINES in src/constants.ts).
 CANT_ADD_LINES = "Can't add these to the script line by line:"
+# Starts the message when PsyNeuLink can't rewrite the script for a change (see parser.rewrite),
+# followed by JSON: {"reason": PsyNeuLink's error or what would change, "instead": lines the user
+# could add to the script to make the change themselves}. The app shows it as a short explanation
+# (CANT_REWRITE in src/constants.ts, ErrorDialog.js).
+CANT_REWRITE = "Can't save this change to your script:"
 
 
 def _stored_names(node):

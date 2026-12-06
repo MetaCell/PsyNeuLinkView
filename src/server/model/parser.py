@@ -9,7 +9,7 @@ from io import StringIO
 from utils import PNLTypes, PNLConstants, extract_defaults, PNLCompositions
 from redbaron import RedBaron
 from model.scriptParameters import script_parameters, link_weights
-from model.scriptEditor import apply_parameter_edits, insert_lines, script_names, ScriptEditError, \
+from model.scriptEditor import apply_parameter_edits, insert_lines, script_names, ScriptEditError, CANT_REWRITE, \
     CANT_ADD_LINES
 from model.modelGraph import ModelGraph
 from model.codeGenerator import CodeGenerator, PythonNode, VariableNames
@@ -589,6 +589,13 @@ class ModelParser:
         source, which builds the same model (checked); otherwise nothing changes and
         ScriptEditError says why."""
         old_fst = self.fst
+        # What the user could add to the script instead, if PsyNeuLink can't rewrite it (from the
+        # script's own variables, before the model is rebuilt).
+        instead = self.lines_for(edits)
+
+        def cant_rewrite(reason):
+            return ScriptEditError(CANT_REWRITE + " " + json.dumps({"reason": reason, "instead": instead}))
+
         try:
             changes = [e for e in edits if "param" in e]
             source = apply_parameter_edits(old_fst.dumps(), changes, self.script_components(), self.localvars)
@@ -632,15 +639,13 @@ class ModelParser:
                 # PsyNeuLink's exporter doesn't cover every model: for some, the script it writes
                 # doesn't build (e.g. a Stability output port, a custom function on an output port,
                 # an ObjectiveMechanism built inline), even with nothing changed.
-                raise ScriptEditError(f"PsyNeuLink can't write this model back as a script: the script it "
-                                      f"writes doesn't build ({e}). Your file wasn't changed.") from e
+                raise cant_rewrite(f"The script PsyNeuLink writes for this model doesn't build: {e}") from e
             problem = differences(expected, describe(self.all_compositions(), self.standalone_mechanisms())) or \
                 results_differ(expected_results, trial_results(top_level(self.all_compositions()), inputs))
             # The checks ran the new model: build it again, so runs start fresh.
             self.reload_model()
             if problem:
-                raise ScriptEditError(f"PsyNeuLink can't write this model back as a script: {problem}. "
-                                      "Your file wasn't changed.")
+                raise cant_rewrite(f"The script PsyNeuLink writes for this model isn't the same model: {problem}")
         except ScriptEditError:
             self.restore_model(old_fst)
             raise
@@ -690,6 +695,46 @@ class ModelParser:
                 if str(node.name) == name:
                     return node
         return self.script_components().get(name)
+
+    def lines_for(self, edits):
+        """Lines that make the structural changes in edits (layers moved or removed, links
+        removed), using the script's variables, for the user to add to the script themselves when
+        PsyNeuLink can't rewrite it: e.g. Bidirectional_Stroop.remove_node(task_input_layer). A
+        change whose components the script doesn't store in variables gets no line."""
+        variables = self.script_variables()
+        lines = []
+        for edit in edits:
+            if edit.get("move") == "node":
+                layer = variables.get(str(edit["node"]["name"]))
+                old = variables.get(str(edit["from"])) if edit.get("from") else None
+                new = variables.get(str(edit["to"])) if edit.get("to") else None
+                if layer and old:
+                    lines.append(f"{old}.remove_node({layer})")
+                if layer and new:
+                    lines.append(f"{new}.add_node({layer})")
+            elif edit.get("remove") == "node":
+                name = str(edit["node"]["name"])
+                layer = variables.get(name)
+                composition = variables.get(self.composition_of(self.component_named(name)) or "")
+                if layer and composition:
+                    lines.append(f"{composition}.remove_node({layer})")
+            elif edit.get("remove") == "link":
+                sender = self.component_named(str(edit["link"].get("source")))
+                receiver = self.component_named(str(edit["link"].get("target")))
+                for composition in self.all_compositions():
+                    for projection in composition.projections:
+                        if getattr(projection.sender, "owner", None) is sender and \
+                                getattr(projection.receiver, "owner", None) is receiver:
+                            link = variables.get(str(projection.name))
+                            owner = variables.get(str(composition.name))
+                            source, target = variables.get(str(sender.name)), variables.get(str(receiver.name))
+                            if owner and link:
+                                lines.append(f"{owner}.remove_projection({link})")
+                            elif owner and source and target:
+                                # Made by a pathway, so not in a variable of its own.
+                                lines.append(f"{owner}.remove_projection(next(p for p in {owner}.projections "
+                                             f"if p.sender.owner is {source} and p.receiver.owner is {target}))")
+        return lines
 
     def move_node(self, edit):
         """Takes a layer out of the composition it was in ("from") and puts it in "to" (either may

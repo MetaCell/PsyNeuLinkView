@@ -431,26 +431,30 @@ for (const m of MODELS) {
       await expect(win.getByText('Rewrite the script?')).toBeVisible();
       await win.getByRole('button', { name: 'Rewrite the script' }).click();
       if (m.cantRewrite) {
-        // Refused, saying why, with the file left alone.
+        // Refused, with the file left alone, saying so briefly and what to do instead: undo, or
+        // add the change to the script (a line using the script's own variables). PsyNeuLink's
+        // error and the stack trace are there only when asked for.
         await expect.poll(() => win.evaluate(() => (window as any).__rpc.map((d: any) => d.type)), { timeout: 120_000 })
           .toContain('backend_error');
-        await expect(win.getByText(/PsyNeuLink can't write this model back as a script/).first()).toBeVisible();
         expect(fs.readFileSync(file, 'utf8')).toBe(fs.readFileSync(beforeCopy, 'utf8'));
-        // The message (long: it says why) is readable: "Internal Error: " rather than gRPC's
-        // "13 INTERNAL: ", at a normal size, and all of it there, scrolling if it doesn't fit (it
-        // used to be 2.5rem, and cut off).
         const title = win.locator('.error-dialog-title');
-        await expect(title).toHaveText(/^Internal Error: PsyNeuLink can't write this model back as a script/);
-        const shown = await title.evaluate((e) => ({
-          fontSize: parseFloat(getComputedStyle(e).fontSize),
-          fits: e.scrollHeight <= e.clientHeight + 1,
-          scrolls: getComputedStyle(e).overflowY === 'auto',
-        }));
-        expect(shown.fontSize).toBeLessThanOrEqual(20);
-        expect(shown.fits || shown.scrolls).toBe(true);
+        await expect(title).toHaveText("Can't save this change to your script");
+        await expect(win.locator('.error-dialog-explanation')).toContainText("it can't for this model");
+        await expect(win.locator('.error-dialog-explanation')).toContainText('Undo it: reopen the file.');
+        await expect(win.locator('.error-dialog-code')).toContainText('.remove_node(');
+        await expect(win.locator('.error-dialog-details')).toHaveCount(0);
+        await win.locator('.error-dialog-details-toggle').click();
+        await expect(win.locator('.error-dialog-details')).toContainText("The script PsyNeuLink writes for this model doesn't build");
+        expect(await title.evaluate((e) => parseFloat(getComputedStyle(e).fontSize))).toBeLessThanOrEqual(20);
+        // Nothing is cut off: the dialog's content fits, or scrolls.
+        const content = await title.evaluate((e) => {
+          const box = e.parentElement!;
+          return { fits: box.scrollHeight <= box.clientHeight + 1, scrolls: getComputedStyle(box).overflowY === 'auto' };
+        });
+        expect(content.fits || content.scrolls).toBe(true);
         // Close the message, or it stays over the next check.
         await win.getByRole('button', { name: 'Close', exact: true }).click();
-        await expect(win.getByText(/PsyNeuLink can't write this model back as a script/)).toHaveCount(0);
+        await expect(title).toHaveCount(0);
         return;
       }
       await expect.poll(() => win.evaluate(() => (window as any).__rpc.map((d: any) => d.type)), { timeout: 120_000 })
