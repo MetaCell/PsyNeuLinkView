@@ -163,19 +163,21 @@ class StroopAdditionsTest(unittest.TestCase):
 
     def test_every_layer_type_the_app_offers_and_doing_it_again_changes_nothing(self):
         # Doing it again: e.g. Run wrote the lines but the run failed, so the app still has them
-        # as new. The values are written again the way they were first written.
+        # as new. The values are written again the way they were first written. (All types in
+        # one change: each change rebuilds the whole model, which is slow on CI's Intel Macs.)
+        edits = []
         for kind, app_layer in APP_LAYERS.items():
-            with self.subTest(kind):
-                name = "New" + kind
-                new = {**app_layer, "id": name, "name": name, "graphPath": [COMPOSITION, name]}
-                edits = [{"add": "node", "kind": kind, "node": new},
-                         {"add": "link", "link": link("TASK_INPUT", name, "link_" + name)}]
-                before = self.read()
-                self.update(*edits)
-                once = self.read()
-                self.assertIn(f"Bidirectional_Stroop.add_node({name})", added_lines(before, once))
-                self.update(*edits)
-                self.assertEqual(self.read(), once)
+            name = "New" + kind
+            new = {**app_layer, "id": name, "name": name, "graphPath": [COMPOSITION, name]}
+            edits += [{"add": "node", "kind": kind, "node": new},
+                      {"add": "link", "link": link("TASK_INPUT", name, "link_" + name)}]
+        self.update(*edits)
+        once = self.read()
+        added = added_lines(self.source, once)
+        for kind in APP_LAYERS:
+            self.assertIn(f"Bidirectional_Stroop.add_node(New{kind})", added)
+        self.update(*edits)
+        self.assertEqual(self.read(), once)
         namespace = run_plain(self.path)
         nodes = {type(n).__name__ for n in namespace["Bidirectional_Stroop"].nodes}
         self.assertTrue(set(APP_LAYERS) <= nodes, set(APP_LAYERS) - nodes)
