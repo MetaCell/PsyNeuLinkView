@@ -3,9 +3,9 @@
  * set in two places, once depending on an option, so the app can't write a link to it as a new
  * line (which b would it be?).
  *
- * Checks that the app then asks before regenerating the script from the diagram, that Cancel
- * leaves the file untouched, and that agreeing (from Run) regenerates it with the new layer and
- * link, in a script that runs in plain PsyNeuLink. Also that a new layer doesn't get the name
+ * Checks that the app then asks before rewriting the script, that Cancel leaves the file
+ * untouched, and that agreeing (from Run) has PsyNeuLink rewrite it with the new layer and link,
+ * in a script that runs in plain PsyNeuLink. Also that a new layer doesn't get the name
  * of one the script already has (TransferMechanism1).
  *
  *   PSNLV_APP="/path/to/PsyNeuLink Viewer.app" yarn test:e2e hand-written-scripts
@@ -86,7 +86,7 @@ test.describe.serial('Adding to a hand-written script', () => {
     if (work) fs.rmSync(work, { recursive: true, force: true });
   });
 
-  test('a layer linked to one set inside an if: asks before regenerating, and Cancel keeps the file', async () => {
+  test('a layer linked to one set inside an if: asks before rewriting, and Cancel keeps the file', async () => {
     await win.evaluate((p) => {
       // eslint-disable-next-line @typescript-eslint/no-var-requires
       require('electron').ipcRenderer.emit('fromMain', {}, { type: 'open_file', payload: p });
@@ -130,7 +130,7 @@ test.describe.serial('Adding to a hand-written script', () => {
     expect(fs.readFileSync(model, 'utf8')).toBe(SCRIPT);
   });
 
-  test('agreeing (here from Run) regenerates the script, with the new layer and link, and runs it', async () => {
+  test('agreeing (here from Run) has PsyNeuLink rewrite the script, with the new layer and link, and runs it', async () => {
     await win.evaluate(() => { (window as any).__rpc = []; });
     await win.getByText('Build', { exact: true }).click();
     await win.getByRole('button', { name: 'Run', exact: true }).click();

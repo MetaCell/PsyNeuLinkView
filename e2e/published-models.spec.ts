@@ -301,4 +301,64 @@ test.describe.serial('A published model: Cohen & Huston (1994) Stroop', () => {
     expect(results.length).toBe(expected.length);
     results.forEach((value, i) => expect(value).toBeCloseTo(expected[i], 6));
   });
+  test('a layer dragged out of the composition: asks, then PsyNeuLink rewrites the script', async () => {
+    const before = fs.readFileSync(model, 'utf8');
+    const beforeCopy = path.join(work, 'before-rewrite.py');
+    fs.writeFileSync(beforeCopy, before);
+    await win.getByText('Build', { exact: true }).click();
+    const buttons = win.locator('.sidebar [role=button]');
+    const column = await buttons.evaluateAll((els) =>
+      els.map((e, i) => [i, e.getBoundingClientRect().x] as [number, number]).filter(([, x]) => x < 45).map(([i]) => i));
+    await buttons.nth(column[0]).click();                 // the select tool
+    // Zoom out to see the whole model, then drag TASK_INPUT out of the composition's box, to its
+    // right (left of the Model Hierarchy).
+    await win.getByRole('button', { name: 'Fit to window' }).click();
+    const box = (await win.locator(`.node[data-nodeid="${COMPOSITION}"]`).boundingBox())!;
+    const panel = (await win.locator('.MuiDrawer-paperAnchorRight').boundingBox())!;
+    const task = (await win.locator('.node[data-nodeid="TASK_INPUT"]').boundingBox())!;
+    const target = { x: (box.x + box.width + panel.x) / 2, y: task.y + task.height / 2 };
+    expect(target.x - (box.x + box.width), 'no room right of the composition on this screen').toBeGreaterThan(10);
+    await win.mouse.move(task.x + task.width / 2, task.y + task.height / 2);
+    await win.mouse.down();
+    await win.mouse.move(target.x, target.y, { steps: 15 });
+    await win.mouse.up();
+
+    await win.evaluate(() => { (window as any).__rpc = []; });
+    await win.getByRole('button', { name: 'Update Model' }).click();
+    await expect(win.getByText('Rewrite the script?')).toBeVisible();
+    await expect(win.getByText(/a layer was moved to another composition/)).toBeVisible();
+    await win.getByRole('button', { name: 'Rewrite the script' }).click();
+    await expect.poll(() => win.evaluate(() => (window as any).__rpc.map((d: any) => d.type)), { timeout: 120_000 })
+      .toContain('model_loaded');
+    // The diagram is the new file's: TASK_INPUT is still there, without its links.
+    await expect(win.locator('.node[data-nodeid="TASK_INPUT"]')).toHaveCount(1);
+    await expect(win.locator('path.link-hover-strip[data-sender="TASK_INPUT"]')).toHaveCount(0);
+
+    // The new script is the old model with TASK_INPUT taken out: same weights, same results.
+    const python = path.join(APP, 'Contents', 'Resources', 'python', 'bin', 'python3');
+    const describe = `
+import json, runpy, sys, warnings
+warnings.simplefilter("ignore")
+import numpy as np
+import psyneulink as pnl
+ns = runpy.run_path(sys.argv[1])
+comp = next(v for v in ns.values() if isinstance(v, pnl.Composition) and v.name == sys.argv[2])
+if sys.argv[3] == "remove":
+    comp.remove_node(next(n for n in comp.nodes if n.name == "TASK_INPUT"))
+links = sorted([p.sender.owner.name, p.receiver.owner.name, np.round(np.asarray(p.parameters.matrix.get(), dtype=float), 9).tolist()]
+               for p in comp.projections if "Interface" not in type(p.sender.owner).__name__ + type(p.receiver.owner).__name__)
+nodes = {n.name: n for n in comp.nodes}
+comp.run(inputs={nodes["COLORS_INPUT"]: [[1, 0, 0]], nodes["WORDS_INPUT"]: [[0, 1, 0]]})
+print("RESULT " + json.dumps({"nodes": sorted(nodes), "links": links,
+                              "results": [float(x) for v in comp.results[-1] for x in np.ravel(v)]}))
+`;
+    const plainDescribe = (file: string, remove: boolean) => JSON.parse(execFileSync(python, ['-c', describe, file, COMPOSITION, remove ? 'remove' : 'keep'],
+      { encoding: 'utf8', timeout: 300_000 }).split('\n').find((l) => l.startsWith('RESULT '))!.slice(7));
+    const expected = plainDescribe(beforeCopy, true);
+    const got = plainDescribe(model, false);
+    expect(got.nodes).toEqual(expected.nodes);
+    expect(got.links).toEqual(expected.links);
+    got.results.forEach((v: number, i: number) => expect(v).toBeCloseTo(expected.results[i], 6));
+    expect(fs.readFileSync(model, 'utf8')).not.toBe(before);
+  });
 });

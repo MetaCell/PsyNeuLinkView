@@ -2,7 +2,7 @@ import React from 'react';
 import {generateMetaGraph} from './utils';
 import ModelInterpreter from './Interpreter';
 import { MetaNodeToOptions } from './nodes/utils';
-import { scriptEdits } from './scriptEdits';
+import { scriptEdits, needsRewrite } from './scriptEdits';
 import {Graph, MetaGraph} from './graph/MetaGraph';
 import {PNLClasses, PNLLoggables, PNLMechanisms} from '../../constants';
 import {ComponentsMap, MetaLinkModel, MetaNodeModel} from '@metacell/meta-diagram';
@@ -223,9 +223,10 @@ export default class ModelSingleton {
         if (saved === null) return null;
         try {
             const edits = scriptEdits(saved, ModelSingleton.getInstance().serializeModel());
-            // A script the app generated is regenerated with what was added, as before; only a
-            // hand-written one gets the additions as new lines (keeping everything else in it).
-            if (edits !== null && !ModelSingleton.scriptHandwritten && edits.some((e: any) => e.add)) return null;
+            // A script the app generated is regenerated from the app's model, as before; only a
+            // hand-written one is edited (keeping everything else in it), or rewritten by
+            // PsyNeuLink from the live model when that's not possible.
+            if (edits !== null && !ModelSingleton.scriptHandwritten && edits.some((e: any) => e.add || e.remove || e.move)) return null;
             return edits;
         } catch (e) {
             return null;
@@ -242,12 +243,12 @@ export default class ModelSingleton {
     }
 
     /**
-     * Whether Run or Update Model would now rewrite a hand-written script from the app's model:
-     * the model changed in a way that can't be written into it (getEdits).
-     * That loses what the app can't represent, so the user is asked first.
+     * Whether Run, Update Model or Save As would now rewrite a hand-written script: the model
+     * changed in a way that can't be written into it line by line (see scriptEdits). A rewrite
+     * loses the script's comments, variable names and other code, so the user is asked first.
      */
     static wouldRewriteScript(): boolean {
-        return ModelSingleton.scriptHandwritten && ModelSingleton.isEdited() && ModelSingleton.getEdits() === null;
+        return ModelSingleton.scriptHandwritten && ModelSingleton.isEdited() && needsRewrite(ModelSingleton.getEdits());
     }
 
     // Each drawn link's weights: [{sender, receiver, matrix}].
