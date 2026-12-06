@@ -255,7 +255,10 @@ export class MetaGraph {
      */
 
     removeLink(link: MetaLinkModel, flagUpdate:Boolean) {
-        this.links.splice(this.links.indexOf(link), 1);
+        const index = this.links.indexOf(link);
+        // Not one of ours: splice(-1, 1) would remove the last link instead.
+        if (index < 0) return;
+        this.links.splice(index, 1);
         if (flagUpdate) {
             this.notify({type: MetaGraphEventTypes.LINK_REMOVED, payload: link});
         }

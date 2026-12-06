@@ -40,6 +40,7 @@ import { CreateLinkState } from '../../../model/state/CreateLinkState';
 import { CustomLinkFactory } from './projections/CustomLinkFactory';
 import { ZoomControls } from './ZoomControls';
 import { fitToWindow, installCanvasNavigation, setActiveEngine, MIN_ZOOM_ON_OPEN } from './canvasNavigation';
+import { installDelete } from './deleteSelection';
 import LinkWeightsHover from './projections/LinkWeightsHover';
 // * use custom port factory when need arises
 // import { CustomPortFactory } from './projections/CustomPortFactory';
@@ -148,6 +149,7 @@ class MainEdit extends React.Component {
   onMount(engine) {
     this.engine = engine;
     installCanvasNavigation(engine);
+    installDelete(engine);
     setActiveEngine(engine);
     if (isDetachedMode(this)) {
       // An opened composition: fit its layers in the dialog (they keep the positions they have

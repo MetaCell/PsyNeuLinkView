@@ -171,14 +171,22 @@ export class CustomLinkWidget extends DefaultLinkWidget {
     this.unregisterListener = this.unregisterListener.bind(this);
   }
 
+  // Whether the link still has its source layer: a link whose layer was removed (e.g. deleted)
+  // can still be drawn once before it goes, and used to throw, blanking the whole window.
+  hasSource() {
+    return !!this.props.link.getSourcePort()?.getParent();
+  }
+
   componentDidMount() {
     super.componentDidMount();
+    if (!this.hasSource()) return;
     this.registerParentsListener();
     this.forceUpdate(); // Used so that the clipPath is updated after the component is mounted
   }
 
   componentDidUpdate(prevProps, prevState, snapshot) {
     super.componentDidUpdate();
+    if (!this.hasSource()) return;
     const sourcePath = this.getListenerID(
       this.props.link.getSourcePort().getParent()
     );
@@ -386,6 +394,7 @@ export class CustomLinkWidget extends DefaultLinkWidget {
 
   render() {
     const { link } = this.props;
+    if (!this.hasSource()) return null;
 
     // only draw the link when we have reported positions
     if (link.getSourcePort() && !link.getSourcePort().reportedPosition) {
