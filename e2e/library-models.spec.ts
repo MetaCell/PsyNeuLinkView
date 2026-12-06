@@ -437,6 +437,18 @@ for (const m of MODELS) {
           .toContain('backend_error');
         await expect(win.getByText(/PsyNeuLink can't write this model back as a script/).first()).toBeVisible();
         expect(fs.readFileSync(file, 'utf8')).toBe(fs.readFileSync(beforeCopy, 'utf8'));
+        // The message (long: it says why) is readable: "Internal Error: " rather than gRPC's
+        // "13 INTERNAL: ", at a normal size, and all of it there, scrolling if it doesn't fit (it
+        // used to be 2.5rem, and cut off).
+        const title = win.locator('.error-dialog-title');
+        await expect(title).toHaveText(/^Internal Error: PsyNeuLink can't write this model back as a script/);
+        const shown = await title.evaluate((e) => ({
+          fontSize: parseFloat(getComputedStyle(e).fontSize),
+          fits: e.scrollHeight <= e.clientHeight + 1,
+          scrolls: getComputedStyle(e).overflowY === 'auto',
+        }));
+        expect(shown.fontSize).toBeLessThanOrEqual(20);
+        expect(shown.fits || shown.scrolls).toBe(true);
         // Close the message, or it stays over the next check.
         await win.getByRole('button', { name: 'Close', exact: true }).click();
         await expect(win.getByText(/PsyNeuLink can't write this model back as a script/)).toHaveCount(0);

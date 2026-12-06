@@ -26,6 +26,12 @@ export const ErrorDialog = ({ title = 'title', description = 'description', isEr
   const onCloseModal = () => {
     dispatch(setShowErrorDialog(false));
   };
+  // Every error the backend raises reaches the app as gRPC's "13 INTERNAL: <message>" (see
+  // rpc_server.py); some messages start with "Error: " too. Shown as "Internal Error: <message>".
+  // Other gRPC statuses (e.g. "14 UNAVAILABLE": the backend can't be reached) are left as they are.
+  const heading = typeof errorTitle === 'string'
+    ? errorTitle.replace(/^13 INTERNAL: (Error: )?/, 'Internal Error: ')
+    : errorTitle;
 
   return showErrorDialog && spinnerEnabled === false ? (
     <Rnd
@@ -37,15 +43,22 @@ export const ErrorDialog = ({ title = 'title', description = 'description', isEr
     >
       <ModalsLayout hasClosingIcon={hasClosingIcon} onCloseModal={onCloseModal}>
         <Stack spacing={2} mb={3} overflow='hidden' minHeight={.85}>
+          {/* The message can be long (e.g. why PsyNeuLink can't write a model back): it used to be
+              2.5rem and cut off. It scrolls rather than being cut off. */}
           <Typography
+            className="error-dialog-title"
             sx={{
-              fontSize: '2.5rem',
+              fontSize: '1.25rem',
               fontWeight: 600,
               color: lightBlack,
-              lineHeight: 1.2
+              lineHeight: 1.4,
+              maxHeight: '35vh',
+              overflowY: 'auto',
+              overflowWrap: 'anywhere',
+              flexShrink: 0,
             }}
           >
-            {errorTitle}
+            {heading}
           </Typography>
           <Box height={1} overflow='scroll' sx={{
             border: `2px solid`,
