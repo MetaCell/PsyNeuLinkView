@@ -50,6 +50,9 @@ const styles = () => ({
       fontWeight: 600,
       left: 0,
       position: 'absolute',
+      // Above the box's resize handles (drawn after it): zoomed far out, the top one covered
+      // the icon that opens the composition.
+      zIndex: 1,
       color: compositChipFontColor,
       top: '-1.75rem',
       alignItems: "center",
