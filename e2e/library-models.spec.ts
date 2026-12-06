@@ -367,8 +367,7 @@ for (const m of MODELS) {
       const file = await open('add');
       const before = fs.readFileSync(file, 'utf8');
       const trial = plain(file, m.composition).trial;
-      // Dropped at the zoom the model opens at: the new layer lands a fixed distance up and left of
-      // the pointer (see the log), which at a small zoom can put it outside the composition.
+      // Dropped at the zoom the model opens at (where the free spots below are worked out).
       const layers = win.locator('.node[data-nodeid]:has(.primary-node)');
       const count = await layers.count();
       // Drop a layer on the composition's box, on a spot no layer covers.

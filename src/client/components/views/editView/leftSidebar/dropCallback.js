@@ -2,6 +2,12 @@ import {NodeFactory} from "./nodeFactory";
 import pnlStore from '../../../../redux/store';
 import ModelSingleton from "../../../../model/ModelSingleton";
 import { updateMechanismCount, setModelTree } from '../../../../redux/actions/general';
+import { PNLClasses } from '../../../../../constants';
+
+const COMPOSITION_TYPES = [PNLClasses.COMPOSITION, PNLClasses.EM_COMPOSITION, PNLClasses.AUTODIFF_COMPOSITION];
+// A layer's size on the canvas at 100% (its circle, drawn by the mechanism node's styles); e2e
+// canvas-navigation.spec.ts checks a dropped layer is centred under the pointer.
+const LAYER_SIZE = 160;
 
 export function onNodeDrop(monitor, node, engine) {
   // A name no other component in the model has. The count starts again in each session, so a
@@ -20,11 +26,15 @@ export function onNodeDrop(monitor, node, engine) {
   // Get the client offset (mouse coordinates)
   const clientOffset = monitor?.getClientOffset();
 
-  // Convert the client coordinates to the engine's relative coordinates
-  const position = engine.getRelativeMousePoint({
-    clientX: clientOffset.x - width / 4,
-    clientY: clientOffset.y - height / 4,
-  });
+  // Where the new node goes (its top left corner, in the model's coordinates). A layer is centred
+  // under the pointer, at any zoom: it used to be placed a fixed 112 screen pixels up and to the
+  // left of it (a quarter of a composition's size), which at a small zoom could put it outside
+  // the composition it was dropped on. A composition keeps that offset.
+  const isComposition = COMPOSITION_TYPES.includes(nodeType);
+  const pointer = engine.getRelativeMousePoint({ clientX: clientOffset.x, clientY: clientOffset.y });
+  const position = isComposition
+    ? engine.getRelativeMousePoint({ clientX: clientOffset.x - width / 4, clientY: clientOffset.y - height / 4 })
+    : { x: pointer.x - LAYER_SIZE / 2, y: pointer.y - LAYER_SIZE / 2 };
 
   // Set the position as an extra property
   let extra = {

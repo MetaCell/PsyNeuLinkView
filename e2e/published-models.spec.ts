@@ -267,12 +267,22 @@ test.describe.serial('A published model: Cohen & Huston (1994) Stroop', () => {
         els.map((e, i) => [i, e.getBoundingClientRect().x] as [number, number]).filter(([, x]) => x < 45).map(([i]) => i));
       return buttons.nth(column[index]);
     };
-    // Drop a layer on the composition's box, in a free spot near the top (the model is taller
-    // than the screen) and clear of the layer-type menu.
+    // Drop a layer on the composition's box, on a free spot in view (the model is taller than the
+    // screen), clear of the layer-type menu: the new layer is centred on it, and mustn't cover one.
+    const layers = win.locator('.node[data-nodeid]:has(.primary-node)');
+    const canvasBox = (await canvas.boundingBox())!;
+    const panel = (await win.locator('.MuiDrawer-paperAnchorRight').boundingBox())!;
+    const box = (await win.locator(`.node[data-nodeid="${COMPOSITION}"]`).boundingBox())!;
+    const taken = await layers.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON()));
+    const size = taken[0].width;                        // a layer's size at this zoom
+    const spots = [0.2, 0.4, 0.6, 0.8].flatMap((fx) => [0.1, 0.2, 0.3, 0.4, 0.5].map((fy) => ({ x: box.x + box.width * fx, y: box.y + box.height * fy })));
+    const free = spots.find((s) => s.x > canvasBox.x + 330 && s.x < panel.x - size && s.y > canvasBox.y + size
+      && s.y < canvasBox.y + canvasBox.height - size
+      && taken.every((r: any) => s.x < r.left - size || s.x > r.right + size || s.y < r.top - size || s.y > r.bottom + size));
+    expect(free, 'no free spot in the composition on this screen').toBeDefined();
     await (await tool(2)).click();
     await win.locator('[draggable=true]').filter({ has: win.locator('[data-node-type="TransferMechanism"]') })
-      .dragTo(canvas, { targetPosition: { x: 450, y: 330 } });
-    const layers = win.locator('.node[data-nodeid]:has(.primary-node)');
+      .dragTo(canvas, { targetPosition: { x: free!.x - canvasBox.x, y: free!.y - canvasBox.y } });
     await expect(layers).toHaveCount(LAYERS.length + 1);
     const added = (await layers.evaluateAll((els) => els.map((e) => e.getAttribute('data-nodeid')!)))
       .find((n) => !LAYERS.includes(n))!;
