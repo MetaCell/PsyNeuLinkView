@@ -9,6 +9,7 @@ import { messageTypes, rpcMessages } from "../../../nodeConstants";
 import { useSelector, useDispatch } from "react-redux";
 import ModelSingleton from "../../model/ModelSingleton";
 import { confirmRewriteScript } from "./ConfirmRegenerateDialog";
+import { sendScriptRequest } from "../../model/scriptRequests";
 import { Button, Typography, TextField } from "@mui/material";
 import PlayArrowRoundedIcon from "@mui/icons-material/PlayArrowRounded";
 import { setInputData, setShowRunModalDialog, setSpinner } from "../../redux/actions/general";
@@ -51,12 +52,12 @@ export const RunModalDialog = ({
       // Unedited: the backend runs the model file as it is, instead of writing the app's
       // version of the model into the file first (which loses what the app can't represent).
       edited: ModelSingleton.isEdited(),
-      // The parameter changes, written into the script one argument at a time (null if the
-      // structure changed: then the script is regenerated from the app's model).
+      // The changed parameters and added layers and links, written into the script (null if
+      // something was removed or renamed: then the script is regenerated from the app's model).
       edits: ModelSingleton.getEdits(),
     };
 
-    window.api.send("toRPC", {type: rpcMessages.RUN_MODEL, payload: run_model_request});
+    sendScriptRequest(rpcMessages.RUN_MODEL, run_model_request);
   }
 
   const onCloseRunModalDialog = () => {
@@ -200,7 +201,7 @@ export const RunModalDialog = ({
           }}
           startIcon={<PlayArrowRoundedIcon />}
           onClick={async () => {
-            // Structural changes to a hand-written script: running would rewrite it from the
+            // Something removed or renamed in a hand-written script: running would rewrite it from the
             // diagram, so ask first (and leave the Run dialog open if the user cancels).
             if (ModelSingleton.wouldRewriteScript() && !(await confirmRewriteScript())) return;
             sendRunModelRequest();

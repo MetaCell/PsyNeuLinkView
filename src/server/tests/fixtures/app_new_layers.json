@@ -1,0 +1,759 @@
+{
+ "ComparatorMechanism": {
+  "class_inputs": {
+   "Loggables": {
+    "OUTCOME": "OFF",
+    "SAMPLE": "OFF",
+    "TARGET": "OFF",
+    "execute_until_finished": "OFF",
+    "func_additive_param": "OFF",
+    "func_execute_until_finished": "OFF",
+    "func_exponents": "OFF",
+    "func_has_initializers": "OFF",
+    "func_max_executions_before_finished": "OFF",
+    "func_multiplicative_param": "OFF",
+    "func_num_executions_before_finished": "OFF",
+    "func_offset": "OFF",
+    "func_operation": "OFF",
+    "func_scale": "OFF",
+    "func_value": "OFF",
+    "func_variable": "OFF",
+    "func_weights": "OFF",
+    "has_initializers": "OFF",
+    "max_executions_before_finished": "OFF",
+    "mod_offset": "OFF",
+    "mod_scale": "OFF",
+    "mod_weights": "OFF",
+    "num_executions_before_finished": "OFF",
+    "sample": "OFF",
+    "target": "OFF",
+    "value": "OFF",
+    "variable": "OFF"
+   },
+   "function": "pnl.LinearCombination()",
+   "pnlClass": "ComparatorMechanism"
+  },
+  "graphPath": [
+   "Composition1",
+   "ComparatorMechanism9"
+  ],
+  "id": "ComparatorMechanism9",
+  "name": "ComparatorMechanism9",
+  "ports": [
+   {
+    "id": "SAMPLE",
+    "name": "SAMPLE",
+    "type": "InputPort"
+   },
+   {
+    "id": "TARGET",
+    "name": "TARGET",
+    "type": "InputPort"
+   },
+   {
+    "id": "OUTCOME",
+    "name": "OUTCOME",
+    "type": "OutputPort"
+   }
+  ]
+ },
+ "ContrastiveHebbianMechanism": {
+  "class_inputs": {
+   "Loggables": {},
+   "clamp": "",
+   "combination_function": "",
+   "continuous": true,
+   "hidden_size": "",
+   "input_size": "",
+   "learning_function": "",
+   "max_passes": "",
+   "minus_phase_termination_condition": "",
+   "minus_phase_termination_threshold": "",
+   "mode": "",
+   "phase_convergence_function": "",
+   "plus_phase_termination_condition": "",
+   "plus_phase_termination_threshold": "",
+   "pnlClass": "ContrastiveHebbianMechanism",
+   "separated": true,
+   "target_size": ""
+  },
+  "graphPath": [
+   "Composition1",
+   "ContrastiveHebbianMechanism11"
+  ],
+  "id": "ContrastiveHebbianMechanism11",
+  "name": "ContrastiveHebbianMechanism11",
+  "ports": []
+ },
+ "DDM": {
+  "class_inputs": {
+   "Loggables": {
+    "DECISION_VARIABLE": "OFF",
+    "InputPort-0": "OFF",
+    "RESPONSE_TIME": "OFF",
+    "execute_until_finished": "OFF",
+    "func_additive_param": "OFF",
+    "func_bias": "OFF",
+    "func_drift_rate": "OFF",
+    "func_execute_until_finished": "OFF",
+    "func_has_initializers": "OFF",
+    "func_max_executions_before_finished": "OFF",
+    "func_multiplicative_param": "OFF",
+    "func_noise": "OFF",
+    "func_non_decision_time": "OFF",
+    "func_num_executions_before_finished": "OFF",
+    "func_starting_value": "OFF",
+    "func_threshold": "OFF",
+    "func_value": "OFF",
+    "func_variable": "OFF",
+    "has_initializers": "OFF",
+    "initializer": "OFF",
+    "max_executions_before_finished": "OFF",
+    "mod_drift_rate": "OFF",
+    "mod_noise": "OFF",
+    "mod_non_decision_time": "OFF",
+    "mod_seed": "OFF",
+    "mod_starting_value": "OFF",
+    "mod_threshold": "OFF",
+    "num_executions_before_finished": "OFF",
+    "seed": "OFF",
+    "value": "OFF",
+    "variable": "OFF"
+   },
+   "function": "pnl.DriftDiffusionAnalytical()",
+   "initializer": "",
+   "input_format": "SCALAR",
+   "pnlClass": "DDM",
+   "standard_output_ports": "",
+   "stimulus": ""
+  },
+  "graphPath": [
+   "Composition1",
+   "DDM7"
+  ],
+  "id": "DDM7",
+  "name": "DDM7",
+  "ports": [
+   {
+    "id": "InputPort_0",
+    "name": "InputPort_0",
+    "type": "InputPort"
+   },
+   {
+    "id": "DECISION_VARIABLE",
+    "name": "DECISION_VARIABLE",
+    "type": "OutputPort"
+   },
+   {
+    "id": "RESPONSE_TIME",
+    "name": "RESPONSE_TIME",
+    "type": "OutputPort"
+   }
+  ]
+ },
+ "EpisodicMemoryMechanism": {
+  "class_inputs": {
+   "Loggables": {
+    "FIELD_0_INPUT": "OFF",
+    "RETRIEVED_FIELD_0": "OFF",
+    "execute_until_finished": "OFF",
+    "func_additive_param": "OFF",
+    "func_distance": "OFF",
+    "func_distance_field_weights": "OFF",
+    "func_distances_by_field": "OFF",
+    "func_distances_to_entries": "OFF",
+    "func_duplicate_entries_allowed": "OFF",
+    "func_duplicate_threshold": "OFF",
+    "func_equidistant_entries_select": "OFF",
+    "func_execute_until_finished": "OFF",
+    "func_has_initializers": "OFF",
+    "func_initializer": "OFF",
+    "func_max_entries": "OFF",
+    "func_max_executions_before_finished": "OFF",
+    "func_memory_field_shapes": "OFF",
+    "func_memory_num_fields": "OFF",
+    "func_multiplicative_param": "OFF",
+    "func_noise": "OFF",
+    "func_num_executions_before_finished": "OFF",
+    "func_previous_value": "OFF",
+    "func_rate": "OFF",
+    "func_retrieval_prob": "OFF",
+    "func_seed": "OFF",
+    "func_storage_prob": "OFF",
+    "func_value": "OFF",
+    "func_variable": "OFF",
+    "has_initializers": "OFF",
+    "max_executions_before_finished": "OFF",
+    "memory": "OFF",
+    "mod_distance_field_weights": "OFF",
+    "mod_duplicate_threshold": "OFF",
+    "mod_noise": "OFF",
+    "mod_rate": "OFF",
+    "mod_retrieval_prob": "OFF",
+    "mod_seed-function": "OFF",
+    "mod_seed-function-selection_function": "OFF",
+    "mod_storage_prob": "OFF",
+    "num_executions_before_finished": "OFF",
+    "value": "OFF",
+    "variable": "OFF"
+   },
+   "function": "pnl.ContentAddressableMemory()",
+   "pnlClass": "EpisodicMemoryMechanism"
+  },
+  "graphPath": [
+   "Composition1",
+   "EpisodicMemoryMechanism8"
+  ],
+  "id": "EpisodicMemoryMechanism8",
+  "name": "EpisodicMemoryMechanism8",
+  "ports": [
+   {
+    "id": "FIELD_0_INPUT",
+    "name": "FIELD_0_INPUT",
+    "type": "InputPort"
+   },
+   {
+    "id": "RETRIEVED_FIELD_0",
+    "name": "RETRIEVED_FIELD_0",
+    "type": "OutputPort"
+   }
+  ]
+ },
+ "IntegratorMechanism": {
+  "class_inputs": {
+   "Loggables": {
+    "InputPort-0": "OFF",
+    "OutputPort-0": "OFF",
+    "execute_until_finished": "OFF",
+    "func_additive_param": "OFF",
+    "func_execute_until_finished": "OFF",
+    "func_has_initializers": "OFF",
+    "func_initializer": "OFF",
+    "func_max_executions_before_finished": "OFF",
+    "func_multiplicative_param": "OFF",
+    "func_noise": "OFF",
+    "func_num_executions_before_finished": "OFF",
+    "func_offset": "OFF",
+    "func_previous_value": "OFF",
+    "func_rate": "OFF",
+    "func_value": "OFF",
+    "func_variable": "OFF",
+    "has_initializers": "OFF",
+    "max_executions_before_finished": "OFF",
+    "mod_noise": "OFF",
+    "mod_offset": "OFF",
+    "mod_rate": "OFF",
+    "mod_reset": "OFF",
+    "num_executions_before_finished": "OFF",
+    "reset": "OFF",
+    "value": "OFF",
+    "variable": "OFF"
+   },
+   "function": "pnl.AdaptiveIntegrator()",
+   "pnlClass": "IntegratorMechanism"
+  },
+  "graphPath": [
+   "Composition1",
+   "IntegratorMechanism5"
+  ],
+  "id": "IntegratorMechanism5",
+  "name": "IntegratorMechanism5",
+  "ports": [
+   {
+    "id": "InputPort_0",
+    "name": "InputPort_0",
+    "type": "InputPort"
+   },
+   {
+    "id": "OutputPort_0",
+    "name": "OutputPort_0",
+    "type": "OutputPort"
+   }
+  ]
+ },
+ "KWTAMechanism": {
+  "class_inputs": {
+   "Loggables": {
+    "InputPort-0": "OFF",
+    "RESULT": "OFF",
+    "auto": "OFF",
+    "average_based": "OFF",
+    "clip": "OFF",
+    "enable_learning": "OFF",
+    "execute_until_finished": "OFF",
+    "func_additive_param": "OFF",
+    "func_bias": "OFF",
+    "func_bounds": "OFF",
+    "func_execute_until_finished": "OFF",
+    "func_gain": "OFF",
+    "func_has_initializers": "OFF",
+    "func_max_executions_before_finished": "OFF",
+    "func_multiplicative_param": "OFF",
+    "func_num_executions_before_finished": "OFF",
+    "func_offset": "OFF",
+    "func_scale": "OFF",
+    "func_value": "OFF",
+    "func_variable": "OFF",
+    "func_x_0": "OFF",
+    "has_initializers": "OFF",
+    "hetero": "OFF",
+    "inhibition_only": "OFF",
+    "initial_value": "OFF",
+    "integration_rate": "OFF",
+    "integrator_function_value": "OFF",
+    "integrator_mode": "OFF",
+    "k_value": "OFF",
+    "learning_condition": "OFF",
+    "learning_function": "OFF",
+    "learning_rate": "OFF",
+    "matrix": "OFF",
+    "max_executions_before_finished": "OFF",
+    "mod_auto": "OFF",
+    "mod_bias": "OFF",
+    "mod_gain": "OFF",
+    "mod_hetero": "OFF",
+    "mod_integration_rate": "OFF",
+    "mod_k_value": "OFF",
+    "mod_noise": "OFF",
+    "mod_offset-combination_function": "OFF",
+    "mod_offset-function": "OFF",
+    "mod_offset-integrator_function": "OFF",
+    "mod_rate": "OFF",
+    "mod_ratio": "OFF",
+    "mod_scale-combination_function": "OFF",
+    "mod_scale-function": "OFF",
+    "mod_smoothing_factor": "OFF",
+    "mod_threshold": "OFF",
+    "mod_x_0": "OFF",
+    "noise": "OFF",
+    "num_executions_before_finished": "OFF",
+    "ratio": "OFF",
+    "smoothing_factor": "OFF",
+    "termination_measure_value": "OFF",
+    "termination_threshold": "OFF",
+    "threshold": "OFF",
+    "value": "OFF",
+    "variable": "OFF"
+   },
+   "average_based": false,
+   "function": "pnl.Logistic()",
+   "inhibition_only": true,
+   "k_value": "",
+   "matrix": "HollowMatrix",
+   "pnlClass": "KWTAMechanism",
+   "ratio": "",
+   "threshold": ""
+  },
+  "graphPath": [
+   "Composition1",
+   "KWTAMechanism12"
+  ],
+  "id": "KWTAMechanism12",
+  "name": "KWTAMechanism12",
+  "ports": [
+   {
+    "id": "InputPort_0",
+    "name": "InputPort_0",
+    "type": "InputPort"
+   },
+   {
+    "id": "RESULT",
+    "name": "RESULT",
+    "type": "OutputPort"
+   }
+  ]
+ },
+ "LCAMechanism": {
+  "class_inputs": {
+   "Loggables": {
+    "InputPort-0": "OFF",
+    "RESULT": "OFF",
+    "auto": "OFF",
+    "clip": "OFF",
+    "competition": "OFF",
+    "enable_learning": "OFF",
+    "execute_until_finished": "OFF",
+    "func_additive_param": "OFF",
+    "func_bias": "OFF",
+    "func_bounds": "OFF",
+    "func_execute_until_finished": "OFF",
+    "func_gain": "OFF",
+    "func_has_initializers": "OFF",
+    "func_max_executions_before_finished": "OFF",
+    "func_multiplicative_param": "OFF",
+    "func_num_executions_before_finished": "OFF",
+    "func_offset": "OFF",
+    "func_scale": "OFF",
+    "func_value": "OFF",
+    "func_variable": "OFF",
+    "func_x_0": "OFF",
+    "has_initializers": "OFF",
+    "hetero": "OFF",
+    "initial_value": "OFF",
+    "integration_rate": "OFF",
+    "integrator_function_value": "OFF",
+    "integrator_mode": "OFF",
+    "leak": "OFF",
+    "learning_condition": "OFF",
+    "learning_function": "OFF",
+    "learning_rate": "OFF",
+    "matrix": "OFF",
+    "max_executions_before_finished": "OFF",
+    "mod_bias": "OFF",
+    "mod_gain": "OFF",
+    "mod_integration_rate": "OFF",
+    "mod_noise": "OFF",
+    "mod_offset-combination_function": "OFF",
+    "mod_offset-function": "OFF",
+    "mod_offset-integrator_function": "OFF",
+    "mod_rate": "OFF",
+    "mod_scale-combination_function": "OFF",
+    "mod_scale-function": "OFF",
+    "mod_smoothing_factor": "OFF",
+    "mod_time_step_size": "OFF",
+    "mod_x_0": "OFF",
+    "noise": "OFF",
+    "num_executions_before_finished": "OFF",
+    "self_excitation": "OFF",
+    "smoothing_factor": "OFF",
+    "termination_measure_value": "OFF",
+    "termination_threshold": "OFF",
+    "time_step_size": "OFF",
+    "value": "OFF",
+    "variable": "OFF"
+   },
+   "auto": "",
+   "competition": "",
+   "function": "pnl.Logistic()",
+   "hetero": "",
+   "integrator_function": "",
+   "integrator_mode": true,
+   "leak": "",
+   "matrix": "InverseHollowMatrix",
+   "pnlClass": "LCAMechanism",
+   "self_excitation": "",
+   "termination_measure": "",
+   "threshold": "",
+   "threshold_criterion": "",
+   "time_step_size": ""
+  },
+  "graphPath": [
+   "Composition1",
+   "LCAMechanism13"
+  ],
+  "id": "LCAMechanism13",
+  "name": "LCAMechanism13",
+  "ports": [
+   {
+    "id": "InputPort_0",
+    "name": "InputPort_0",
+    "type": "InputPort"
+   },
+   {
+    "id": "RESULT",
+    "name": "RESULT",
+    "type": "OutputPort"
+   }
+  ]
+ },
+ "ObjectiveMechanism": {
+  "class_inputs": {
+   "Loggables": {
+    "InputPort-0": "OFF",
+    "OUTCOME": "OFF",
+    "execute_until_finished": "OFF",
+    "func_additive_param": "OFF",
+    "func_execute_until_finished": "OFF",
+    "func_exponents": "OFF",
+    "func_has_initializers": "OFF",
+    "func_max_executions_before_finished": "OFF",
+    "func_multiplicative_param": "OFF",
+    "func_num_executions_before_finished": "OFF",
+    "func_offset": "OFF",
+    "func_operation": "OFF",
+    "func_scale": "OFF",
+    "func_value": "OFF",
+    "func_variable": "OFF",
+    "func_weights": "OFF",
+    "has_initializers": "OFF",
+    "max_executions_before_finished": "OFF",
+    "mod_offset": "OFF",
+    "mod_scale": "OFF",
+    "num_executions_before_finished": "OFF",
+    "value": "OFF",
+    "variable": "OFF"
+   },
+   "function": "pnl.LinearCombination()",
+   "modulatory_mechanism": "",
+   "monitor": "",
+   "monitor_weights_and_exponents": "",
+   "pnlClass": "ObjectiveMechanism"
+  },
+  "graphPath": [
+   "Composition1",
+   "ObjectiveMechanism4"
+  ],
+  "id": "ObjectiveMechanism4",
+  "name": "ObjectiveMechanism4",
+  "ports": [
+   {
+    "id": "ObjectiveMechanism_1_InputPort_0",
+    "name": "ObjectiveMechanism_1_InputPort_0",
+    "type": "InputPort"
+   },
+   {
+    "id": "ObjectiveMechanism_1_OUTCOME",
+    "name": "ObjectiveMechanism_1_OUTCOME",
+    "type": "OutputPort"
+   }
+  ]
+ },
+ "PredictionErrorMechanism": {
+  "class_inputs": {
+   "Loggables": {
+    "OUTCOME": "OFF",
+    "SAMPLE": "OFF",
+    "TARGET": "OFF",
+    "execute_until_finished": "OFF",
+    "func_execute_until_finished": "OFF",
+    "func_gamma": "OFF",
+    "func_has_initializers": "OFF",
+    "func_max_executions_before_finished": "OFF",
+    "func_num_executions_before_finished": "OFF",
+    "func_value": "OFF",
+    "func_variable": "OFF",
+    "has_initializers": "OFF",
+    "learning_rate": "OFF",
+    "max_executions_before_finished": "OFF",
+    "mod_gamma": "OFF",
+    "mod_learning_rate": "OFF",
+    "num_executions_before_finished": "OFF",
+    "sample": "OFF",
+    "target": "OFF",
+    "value": "OFF",
+    "variable": "OFF"
+   },
+   "function": "pnl.PredictionErrorDeltaFunction()",
+   "learning_rate": "",
+   "pnlClass": "PredictionErrorMechanism"
+  },
+  "graphPath": [
+   "Composition1",
+   "PredictionErrorMechanism10"
+  ],
+  "id": "PredictionErrorMechanism10",
+  "name": "PredictionErrorMechanism10",
+  "ports": [
+   {
+    "id": "SAMPLE",
+    "name": "SAMPLE",
+    "type": "InputPort"
+   },
+   {
+    "id": "TARGET",
+    "name": "TARGET",
+    "type": "InputPort"
+   },
+   {
+    "id": "OUTCOME",
+    "name": "OUTCOME",
+    "type": "OutputPort"
+   }
+  ]
+ },
+ "ProcessingMechanism": {
+  "class_inputs": {
+   "Loggables": {
+    "InputPort-0": "OFF",
+    "OutputPort-0": "OFF",
+    "execute_until_finished": "OFF",
+    "func_additive_param": "OFF",
+    "func_bounds": "OFF",
+    "func_execute_until_finished": "OFF",
+    "func_has_initializers": "OFF",
+    "func_intercept": "OFF",
+    "func_max_executions_before_finished": "OFF",
+    "func_multiplicative_param": "OFF",
+    "func_num_executions_before_finished": "OFF",
+    "func_slope": "OFF",
+    "func_value": "OFF",
+    "func_variable": "OFF",
+    "has_initializers": "OFF",
+    "max_executions_before_finished": "OFF",
+    "mod_intercept": "OFF",
+    "mod_slope": "OFF",
+    "num_executions_before_finished": "OFF",
+    "value": "OFF",
+    "variable": "OFF"
+   },
+   "function": "pnl.Linear(slope=1,intercept=0,)",
+   "pnlClass": "ProcessingMechanism"
+  },
+  "graphPath": [
+   "Composition1",
+   "ProcessingMechanism3"
+  ],
+  "id": "ProcessingMechanism3",
+  "name": "ProcessingMechanism3",
+  "ports": [
+   {
+    "id": "InputPort_0",
+    "name": "InputPort_0",
+    "type": "InputPort"
+   },
+   {
+    "id": "OutputPort_0",
+    "name": "OutputPort_0",
+    "type": "OutputPort"
+   }
+  ]
+ },
+ "RecurrentTransferMechanism": {
+  "class_inputs": {
+   "Loggables": {
+    "InputPort-0": "OFF",
+    "RESULT": "OFF",
+    "auto": "OFF",
+    "clip": "OFF",
+    "enable_learning": "OFF",
+    "execute_until_finished": "OFF",
+    "func_additive_param": "OFF",
+    "func_bounds": "OFF",
+    "func_execute_until_finished": "OFF",
+    "func_has_initializers": "OFF",
+    "func_intercept": "OFF",
+    "func_max_executions_before_finished": "OFF",
+    "func_multiplicative_param": "OFF",
+    "func_num_executions_before_finished": "OFF",
+    "func_slope": "OFF",
+    "func_value": "OFF",
+    "func_variable": "OFF",
+    "has_initializers": "OFF",
+    "hetero": "OFF",
+    "initial_value": "OFF",
+    "integration_rate": "OFF",
+    "integrator_function_value": "OFF",
+    "integrator_mode": "OFF",
+    "learning_condition": "OFF",
+    "learning_function": "OFF",
+    "learning_rate": "OFF",
+    "matrix": "OFF",
+    "max_executions_before_finished": "OFF",
+    "mod_auto": "OFF",
+    "mod_hetero": "OFF",
+    "mod_integration_rate": "OFF",
+    "mod_intercept": "OFF",
+    "mod_noise": "OFF",
+    "mod_offset-combination_function": "OFF",
+    "mod_offset-integrator_function": "OFF",
+    "mod_rate": "OFF",
+    "mod_scale": "OFF",
+    "mod_slope": "OFF",
+    "mod_smoothing_factor": "OFF",
+    "noise": "OFF",
+    "num_executions_before_finished": "OFF",
+    "smoothing_factor": "OFF",
+    "termination_measure_value": "OFF",
+    "termination_threshold": "OFF",
+    "value": "OFF",
+    "variable": "OFF"
+   },
+   "auto": "",
+   "combination_function": "",
+   "enable_learning": false,
+   "function": "pnl.Linear(slope=1,intercept=0,)",
+   "has_recurrent_input_port": false,
+   "hetero": "",
+   "integration_rate": "",
+   "learning_enabled": "",
+   "learning_function": "",
+   "learning_rate": "",
+   "matrix": "HollowMatrix",
+   "noise": "",
+   "pnlClass": "RecurrentTransferMechanism",
+   "smoothing_factor": ""
+  },
+  "graphPath": [
+   "Composition1",
+   "RecurrentTransferMechanism6"
+  ],
+  "id": "RecurrentTransferMechanism6",
+  "name": "RecurrentTransferMechanism6",
+  "ports": [
+   {
+    "id": "InputPort_0",
+    "name": "InputPort_0",
+    "type": "InputPort"
+   },
+   {
+    "id": "RESULT",
+    "name": "RESULT",
+    "type": "OutputPort"
+   }
+  ]
+ },
+ "TransferMechanism": {
+  "class_inputs": {
+   "Loggables": {
+    "InputPort-0": "OFF",
+    "RESULT": "OFF",
+    "clip": "OFF",
+    "execute_until_finished": "OFF",
+    "func_additive_param": "OFF",
+    "func_bounds": "OFF",
+    "func_execute_until_finished": "OFF",
+    "func_has_initializers": "OFF",
+    "func_intercept": "OFF",
+    "func_max_executions_before_finished": "OFF",
+    "func_multiplicative_param": "OFF",
+    "func_num_executions_before_finished": "OFF",
+    "func_slope": "OFF",
+    "func_value": "OFF",
+    "func_variable": "OFF",
+    "has_initializers": "OFF",
+    "initial_value": "OFF",
+    "integration_rate": "OFF",
+    "integrator_function_value": "OFF",
+    "integrator_mode": "OFF",
+    "max_executions_before_finished": "OFF",
+    "mod_integration_rate": "OFF",
+    "mod_intercept": "OFF",
+    "mod_noise": "OFF",
+    "mod_offset": "OFF",
+    "mod_rate": "OFF",
+    "mod_slope": "OFF",
+    "noise": "OFF",
+    "num_executions_before_finished": "OFF",
+    "termination_measure_value": "OFF",
+    "termination_threshold": "OFF",
+    "value": "OFF",
+    "variable": "OFF"
+   },
+   "clip": "",
+   "integration_rate": "",
+   "integrator_mode": false,
+   "noise": "",
+   "pnlClass": "TransferMechanism",
+   "termination_measure": "",
+   "termination_threshold": null
+  },
+  "graphPath": [
+   "Composition1",
+   "TransferMechanism2"
+  ],
+  "id": "TransferMechanism2",
+  "name": "TransferMechanism2",
+  "ports": [
+   {
+    "id": "InputPort_0",
+    "name": "InputPort_0",
+    "type": "InputPort"
+   },
+   {
+    "id": "RESULT",
+    "name": "RESULT",
+    "type": "OutputPort"
+   }
+  ]
+ }
+}

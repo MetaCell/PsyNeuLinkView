@@ -26,9 +26,26 @@ checks that what the viewer shows and runs is the model in the file:
 5. After changing `integration_rate` in the app, running writes just that argument into the file
    and the results again match plain PsyNeuLink.
 6. **Update Model** writes just the changed argument.
+7. **Save As** writes the script, with the changes made in the app, to the new file and leaves the
+   open one untouched.
+8. A layer dropped on the composition and linked both ways with a recurrent layer is written into
+   the file as new lines after the composition (the rest of the file stays as it was), without
+   asking to rewrite the script, and running gives the same results as plain PsyNeuLink.
+9. A layer dragged out of the composition (select tool) makes the app ask before rewriting the
+   script; agreeing has PsyNeuLink write it from the live model. The diagram is then the new
+   file's, and the new script is the old model without that layer: same layers, link weights and
+   results as plain PsyNeuLink taking the layer out of the old script's model.
 
-7. Adding a layer to it and clicking **Update Model** asks before rewriting the script, and Cancel
-   leaves the file untouched.
+`canvas-navigation.spec.ts` moves around the Stroop model, which is much taller than the window.
+It checks that the model opens zoomed out to fit (no further than 50%) with its top in view, that
+scrolling pans and Ctrl + scroll zooms around the pointer, that the zoom buttons zoom in and
+out, go back to 100% and fit the whole model, and that opening a composition and coming back
+keeps the view.
+
+`hand-written-scripts.spec.ts` adds to a script where it isn't clear where new lines would go (a
+layer is set twice, once depending on an option). It checks that the app asks before regenerating
+the script, that Cancel leaves the file untouched, and that agreeing (from Run) has PsyNeuLink rewrite it with the new
+layer and link, in a script that runs in plain PsyNeuLink.
 
 `build-a-model.spec.ts` builds a model from scratch the way a user does: it drags a composition
 and two layers from the sidebar, links them with the link tool, saves with **Update Model** (the
@@ -39,7 +56,8 @@ script goes to `~/.untitled-<time>.py`, which the test removes) and runs it. It 
    offer PsyNeuLink's internal base classes.
 2. The saved script runs in plain PsyNeuLink and has both layers and the link.
 3. Running in the app gives the same results as plain PsyNeuLink.
-4. Every layer type the sidebar offers can be added, saved, and built by the saved script.
+4. Every layer type the sidebar offers can be added, saved, and built by the saved script. (A
+   script the app generated is regenerated when layers are added, not added to line by line.)
 
 The backend's script editing and code generation also have Python unit tests, in `src/server/tests`. They need
 PsyNeuLink, so CI runs them with the bundled Python right after building it:

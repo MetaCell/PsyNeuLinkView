@@ -10,6 +10,7 @@ import { CustomBreadcrumbsWithMenu } from './Breadcrumbs';
 import { Button, Chip, List, ListItemButton, Typography } from '@mui/material';
 import ModelSingleton from '../../model/ModelSingleton';
 import { confirmRewriteScript } from './ConfirmRegenerateDialog';
+import { sendScriptRequest } from '../../model/scriptRequests';
 import { rpcMessages } from '../../../nodeConstants';
 
 const {
@@ -111,13 +112,14 @@ const Header = ({openRunModalDialog}) => {
   };
 
   const updatePythonModel = async () => {
-    // Structural changes to a hand-written script: this would rewrite it from the diagram.
+    // Something removed or renamed in a hand-written script: this would rewrite it from the diagram.
     if (ModelSingleton.wouldRewriteScript() && !(await confirmRewriteScript())) return;
     dispatch(setSpinner(true));
     const frontendModel = ModelSingleton.getInstance().serializeModel();
-    // Parameter changes only: the backend writes just those into the script (see getEdits).
+    // Changed parameters and added layers and links: the backend writes just those into the
+    // script (see getEdits).
     frontendModel.__edits = ModelSingleton.getEdits();
-    window.api.send("toRPC", {type: rpcMessages.UPDATE_PYTHON_MODEL, payload: frontendModel});
+    sendScriptRequest(rpcMessages.UPDATE_PYTHON_MODEL, frontendModel);
   }
 
   return (
