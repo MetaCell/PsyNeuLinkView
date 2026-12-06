@@ -290,7 +290,8 @@ class ModelParser:
         for (idx, comp_string) in enumerate(self.graphviz_graph[PNLTypes.COMPOSITIONS.value]):
             composition = json.loads(comp_string)
             composition['bb'] = self.shift_coordinates(composition['bb'], spacing, dy)
-            for (cidx, child) in enumerate(composition['objects']):
+            # Graphviz leaves out 'objects' for an empty composition.
+            for (cidx, child) in enumerate(composition.get('objects', [])):
                 # if it's a nested composition has a bounding box
                 if 'bb' in child:
                     composition['objects'][cidx]['bb'] = self.shift_coordinates(child['bb'], spacing, dy)

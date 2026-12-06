@@ -98,3 +98,36 @@ test('a mechanism converts to a MetaNode and a MetaNodeModel', () => {
     expect(node.getMetaNode()).toBeInstanceOf(MetaNode);
     expect(node.getMetaNode().toModel()).toBeInstanceOf(MetaNodeModel);
 });
+
+// Graphviz leaves "edges" out of a composition with no links (one layer, or layers not linked)
+// and "objects" out of an empty one. Such models used to fail to open.
+describe('compositions without links or layers', () => {
+    const load = (change) => {
+        const model = JSON.parse(JSON.stringify(mockModel));
+        model[PNLClasses.COMPOSITION].forEach(change);
+        ModelSingleton.flushModel(model, mockSummary, mockLoggables);   // as the app opens a model
+        return ModelSingleton.getInstance();
+    };
+    const linkNames = (instance) => names(instance.getModel()[PNLClasses.PROJECTION]);
+
+    test('a composition with no links opens with its layers', () => {
+        const instance = load((c) => { if (c.name === 'comp2') delete c.edges; });
+        expect(names(instance.getModel()[PNLMechanisms.PROCESSING_MECH]))
+            .toEqual(expect.arrayContaining(['input2', 'mid2', 'output2']));
+        expect(linkNames(instance)).not.toContain('link_input2_to_mid2');
+        expect(linkNames(instance)).toContain('link_input1_to_mid1');
+        expect(instance.getMetaGraph().getNodes()).toHaveLength(11);
+    });
+
+    test('an empty composition opens', () => {
+        // The box Graphviz gives an empty composition (PsyNeuLink 0.15.3).
+        const instance = load((c) => { if (c.name === 'comp2') { delete c.objects; delete c.edges; c.bb = '100.0,60.0,146.75,84.5'; } });
+        expect(names(instance.getModel()[PNLClasses.COMPOSITION])).toContain('comp2');
+        expect(names(instance.getModel()[PNLMechanisms.PROCESSING_MECH])).not.toContain('mid2');
+        // Graphviz gives it a sliver of a box; it gets the size of a new composition instead.
+        const comp2 = find(PNLClasses.COMPOSITION, 'comp2');
+        const options = comp2.getOptionsFromType(ModelSingleton.getSummaries(), {});
+        expect(options.get('width')).toBe(450);
+        expect(options.get('height')).toBe(450);
+    });
+});

@@ -9,6 +9,9 @@ import { MetaLink, MetaNode, MetaNodeModel, PortTypes } from '@metacell/meta-dia
 import { PNLLoggables } from "../../constants";
 
 
+// The size of a composition added from the sidebar (leftSidebar/dropCallback.js).
+const EMPTY_COMPOSITION_SIZE = 450;
+
 export default class ModelInterpreter {
     nativeModel: any;
     jsonModel: Object;
@@ -177,6 +180,12 @@ export default class ModelInterpreter {
             x: boundingBox.llx,
             y: boundingBox.lly
         }
+        if (!item?.objects?.length) {
+            // Graphviz draws an empty composition as a sliver; give it the size of a new one from
+            // the sidebar, so its name shows and layers can be dropped in it.
+            extra['width'] = Math.max(extra['width'], EMPTY_COMPOSITION_SIZE);
+            extra['height'] = Math.max(extra['height'], EMPTY_COMPOSITION_SIZE);
+        }
         extra['isExpanded'] = false;
         extra[PNLLoggables] = this.loggables[item?.label];
         newNode = new CompositionNode(item?.label, ModelSingleton.getNodeType(item?.name), parent, ports, extra);
@@ -185,7 +194,8 @@ export default class ModelInterpreter {
         let childrenCompositions: Array<any> = [];
 
         // we iterate the objects and first identify all the mechanisms
-        item.objects.forEach((child: any) => {
+        // Graphviz leaves out objects for an empty composition, and edges when nothing is linked.
+        (item.objects ?? []).forEach((child: any) => {
             let newChild = undefined;
             if (child.rankdir) {
                 // we park for now nested compositions
@@ -211,7 +221,7 @@ export default class ModelInterpreter {
             }
         });
 
-        item.edges.forEach((edge: any) => {
+        (item.edges ?? []).forEach((edge: any) => {
             let tail = this.nodeIdsMap.get(edge.tail);
             let head = this.nodeIdsMap.get(edge.head);
             let newChild = this.castEdge(edge, tail, head, newNode, modelMap);
@@ -259,12 +269,12 @@ export default class ModelInterpreter {
         modelMap[PNLClasses.COMPOSITION].set(newNode.getName(), newNode);
 
         // Iterates nodes of the nested composition to fill the children map/array
-        item.nodes.forEach((id: any) => {
+        (item.nodes ?? []).forEach((id: any) => {
             let child = this.nodeIdsMap.get(id);
             child.setParent(newNode);
         });
 
-        item.edges.forEach((id: any) => {
+        (item.edges ?? []).forEach((id: any) => {
             // TODO: we should change the paternity of the link but not really needed now.
         });
 
