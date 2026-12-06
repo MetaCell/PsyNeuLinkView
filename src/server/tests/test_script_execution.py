@@ -63,6 +63,35 @@ class ScriptExecutionTest(unittest.TestCase):
             """)
         self.assertEqual(len(variables["comp"].results), 0)
 
+    def test_an_if_that_only_sets_values_runs(self):
+        # As in Gilzenrat et al. (2002): the model's settings for one of two conditions.
+        variables = self.open("""\
+            import psyneulink as pnl
+            high_C = True
+            if high_C:
+                C = 0.95
+            else:
+                C = 0.55
+            a = pnl.TransferMechanism(name='a', noise=1 - C)
+            comp = pnl.Composition(name='comp', nodes=[a])
+            """)
+        self.assertAlmostEqual(variables["C"], 0.95)
+        self.assertAlmostEqual(float(variables["a"].defaults.noise), 0.05)
+
+    def test_an_if_that_runs_or_reads_options_doesnt(self):
+        variables = self.open("""\
+            import psyneulink as pnl
+            a = pnl.TransferMechanism(name='a')
+            comp = pnl.Composition(name='comp', nodes=[a])
+            PLOT = True
+            if PLOT:
+                comp.run(inputs={a: [[1.0]]})
+            if args.verbose:          # command-line options the viewer doesn't have
+                level = 2
+            """)
+        self.assertEqual(len(variables["comp"].results), 0)
+        self.assertNotIn("level", variables)
+
 
 class InlineLayersTest(unittest.TestCase):
     """Layers the script doesn't store in a variable: built inline in a pathway, or as an

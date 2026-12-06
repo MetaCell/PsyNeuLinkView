@@ -81,6 +81,13 @@ comp = pnl.Composition(name='comp')
     layers: ['BIAS', 'COLORS_INPUT', 'COLOR_LAYER', 'PROACTIVE_CONTROL', 'RESPONSE_LAYER', 'TASK_LAYER', 'WORDS_INPUT', 'WORD_LAYER'],
     links: 16,
   },
+  // Its settings are picked in an if block (if high_C: C = 0.95 ... else: ...), which the app used
+  // to skip, so it didn't open.
+  'Gilzenrat2002_LC.py': {
+    compositions: ['Composition-0'],
+    layers: ['DECISION LAYER', 'INPUT LAYER', 'LC', 'LC ObjectiveMechanism', 'RESPONSE'],
+    links: 8,
+  },
   // Its LC's ObjectiveMechanism ('Combine values') is built inline, as an argument; the app used to
   // leave it and its two links out.
   'Nieuwenhuis2005_AttentionalBlink.py': {

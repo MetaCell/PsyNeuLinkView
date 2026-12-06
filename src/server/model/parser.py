@@ -391,6 +391,16 @@ class ModelParser:
                 # "for output_port in decision_layer.output_ports:").
                 if self.loops_over_a_component(i):
                     self.execute_node(i)
+            elif i.type == "ifelseblock":
+                # Skipped too (if args.plot: ...), except one that only sets values, which picks
+                # the model's settings (Gilzenrat et al. 2002: if high_C: C = 0.95 ... else: ...).
+                # If its condition can't be worked out (e.g. it reads command-line options the
+                # viewer doesn't have), it's skipped as before.
+                if self.only_sets_values(i):
+                    try:
+                        self.execute_node(i)
+                    except Exception as e:
+                        pnls_utils.logInfo(f"Skipping {i.dumps().splitlines()[0]} ({e})")
             elif i.find(["import", "from_import", "dotted_as_name", "name_as_name"]):
                 self.execute_node(i)
             elif i.find("def"):
@@ -424,6 +434,15 @@ class ModelParser:
             self.execute_node(gdict)
         else:
             self.globalvars["pnlv_graphics_spec"] = {}
+
+
+    def only_sets_values(self, block):
+        """Whether every branch of a top-level if/elif/else only assigns values, with no call
+        anywhere (in the condition either), so running it can't run or plot anything."""
+        if block.find("call") is not None:
+            return False
+        return all(statement.type in ("assignment", "comment", "endl", "pass")
+                   for branch in block.value for statement in branch.value)
 
 
     def loops_over_a_component(self, loop):

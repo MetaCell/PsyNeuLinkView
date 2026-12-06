@@ -19,6 +19,7 @@ import unittest
 
 import numpy as np
 import psyneulink as pnl
+from psyneulink.core.globals.utilities import set_global_seed
 
 SERVER = os.path.join(os.path.dirname(__file__), "..")
 sys.path.insert(0, SERVER)
@@ -34,6 +35,9 @@ MODELS = {
     "Cohen_Huston1994_HorseRace.py": 7,
     # Kalanthroff et al. (2018): output ports with custom functions, a link from a second port.
     "Kalanthroff2018_PCTC.py": 8,
+    # Gilzenrat et al. (2002): an LC control layer with an inline ObjectiveMechanism, and its
+    # settings picked in an if block (if high_C: ... else: ...). Noisy: runs are compared seeded.
+    "Gilzenrat2002_LC.py": 5,
     # Nieuwenhuis et al. (2005): an LC control layer with its ObjectiveMechanism built inline, and
     # loops over each layer's output ports that set their starting values.
     "Nieuwenhuis2005_AttentionalBlink.py": 5,
@@ -62,13 +66,19 @@ def one_trial(composition):
 
 
 class PublishedModelsTest(unittest.TestCase):
-    def check_run(self, file):
+    def check_run(self, file, seed=None):
         """The model the viewer builds from the file (it runs only part of a script) runs like the
-        file run as plain Python."""
+        file run as plain Python. seed: for a model with noise, PsyNeuLink's global seed, set
+        before each is built."""
         path = os.path.join(PUBLISHED, file)
         pnl.clear_registry()
+        if seed is not None:
+            set_global_seed(seed)
         expected = one_trial(next(v for v in runpy.run_path(path).values() if isinstance(v, pnl.Composition)))
         api = psnl_api.APIHandler()
+        pnl.clear_registry()
+        if seed is not None:
+            set_global_seed(seed)
         with contextlib.redirect_stdout(io.StringIO()):
             api.loadScript(path)
         built = next(v for v in api.modelParser.localvars.values() if isinstance(v, pnl.Composition))
@@ -115,6 +125,12 @@ class PublishedModelsTest(unittest.TestCase):
 
     def test_kalanthroff_2018_runs_like_plain_psyneulink(self):
         self.check_run("Kalanthroff2018_PCTC.py")
+
+    def test_gilzenrat_2002(self):
+        self.check("Gilzenrat2002_LC.py", MODELS["Gilzenrat2002_LC.py"])
+
+    def test_gilzenrat_2002_runs_like_plain_psyneulink(self):
+        self.check_run("Gilzenrat2002_LC.py", seed=7)
 
     def test_nieuwenhuis_2005(self):
         self.check("Nieuwenhuis2005_AttentionalBlink.py", MODELS["Nieuwenhuis2005_AttentionalBlink.py"])

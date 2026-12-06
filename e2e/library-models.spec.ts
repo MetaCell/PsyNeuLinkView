@@ -36,6 +36,9 @@ type Model = {
   // PsyNeuLink's exporter writes a script for this model that doesn't build, even with nothing
   // changed, so the app can't rewrite it: it should say so and leave the file alone.
   cantRewrite?: string,
+  // The model has noise, and the app's runs can't be seeded: runs are compared by their number of
+  // results only (src/server/tests/test_published_models.py compares the values, seeded).
+  noisy?: boolean,
 };
 
 const MODELS: Model[] = [
@@ -76,6 +79,20 @@ const MODELS: Model[] = [
     linkWith: 'TASK_LAYER',
     dragOut: 'BIAS',
     cantRewrite: 'the custom functions on output ports',
+  },
+  {
+    file: 'Gilzenrat2002_LC.py',
+    composition: 'Composition-0',
+    layers: ['DECISION LAYER', 'INPUT LAYER', 'LC', 'LC ObjectiveMechanism', 'RESPONSE'],
+    links: 8,
+    shown: [{ layer: 'DECISION LAYER', label: 'Competition', param: 'competition', value: '1.0' },
+            { layer: 'DECISION LAYER', label: 'Time_step_size', param: 'time_step_size', value: '0.02' }],
+    change: { layer: 'DECISION LAYER', label: 'Competition', param: 'competition', value: '2.0' },
+    update: { layer: 'RESPONSE', label: 'Auto', param: 'self_excitation', value: '3.0' },
+    linkWith: 'DECISION LAYER',
+    dragOut: 'RESPONSE',
+    cantRewrite: 'the LC\'s ObjectiveMechanism, built inline',
+    noisy: true,
   },
   {
     file: 'Nieuwenhuis2005_AttentionalBlink.py',
@@ -239,6 +256,7 @@ for (const m of MODELS) {
     };
     const expectSameResults = (got: number[], expected: number[]) => {
       expect(got.length).toBe(expected.length);
+      if (m.noisy) return;
       got.forEach((value, i) => expect(value).toBeCloseTo(expected[i], 6));
     };
 
@@ -298,7 +316,7 @@ for (const m of MODELS) {
       const first = await runInApp(expected.trial);
       expectSameResults(first, expected.results);
       // Each run starts from the model as written.
-      expect(await runInApp(expected.trial)).toEqual(first);
+      if (!m.noisy) expect(await runInApp(expected.trial)).toEqual(first);
       expect(fs.readFileSync(file, 'utf8')).toBe(before);
     });
 
