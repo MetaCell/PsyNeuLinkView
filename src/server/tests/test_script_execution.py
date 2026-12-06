@@ -8,6 +8,7 @@ Run with the app's Python (it needs psyneulink and redbaron), from the repositor
 """
 import contextlib
 import io
+import json
 import os
 import shutil
 import sys
@@ -61,6 +62,40 @@ class ScriptExecutionTest(unittest.TestCase):
                 comp.run(inputs={a: [stimulus]})
             """)
         self.assertEqual(len(variables["comp"].results), 0)
+
+
+class InlineLayersTest(unittest.TestCase):
+    """Layers the script doesn't store in a variable: built inline in a pathway, or as an
+    argument of another layer."""
+
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.folder)
+        self.script = textwrap.dedent("""\
+            import psyneulink as pnl
+            a = pnl.TransferMechanism(name='a')
+            comp = pnl.Composition(name='comp', pathways=[[a, pnl.TransferMechanism(name='inline b')]])
+            """)
+        self.path = os.path.join(self.folder, "model.py")
+        with open(self.path, "w") as f:
+            f.write(self.script)
+        self.api = psnl_api.APIHandler()
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.loaded = self.api.loadScript(self.path)
+
+    def test_the_app_gets_their_summary(self):
+        # The app types each layer from its summary, and left out the ones without one.
+        summary = self.loaded["Summary"]["inline b"]
+        summary = json.loads(summary) if isinstance(summary, str) else summary
+        self.assertEqual(summary["inline_b"]["metadata"]["type"], "TransferMechanism")
+
+    def test_a_value_changed_on_one_is_refused_saying_why(self):
+        from model.scriptEditor import ScriptEditError
+        with self.assertRaises(ScriptEditError) as raised:
+            self.api.updateModel({"__edits": [{"node": "inline b", "param": "integration_rate", "value": "0.3"}]})
+        self.assertIn("'inline b' isn't stored in a variable in your script", str(raised.exception))
+        with open(self.path) as f:
+            self.assertEqual(f.read(), self.script)
 
 
 class RunLogsTest(unittest.TestCase):

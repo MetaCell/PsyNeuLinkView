@@ -48,6 +48,16 @@ outer = pnl.Composition(name='outer', nodes=[inner, b])
     compositions: ['outer', 'inner'],
     layers: ['a', 'b'],
   },
+  // A layer built inline in a pathway, not stored in a variable: the app used to leave it out.
+  'inline_layer.py': {
+    script: `import psyneulink as pnl
+a = pnl.TransferMechanism(name='a')
+comp = pnl.Composition(name='comp', pathways=[[a, pnl.TransferMechanism(name='inline b')]])
+`,
+    compositions: ['comp'],
+    layers: ['a', 'inline b'],
+    links: 1,
+  },
   'empty_composition.py': {
     script: `import psyneulink as pnl
 comp = pnl.Composition(name='comp')
@@ -71,8 +81,13 @@ comp = pnl.Composition(name='comp')
     layers: ['BIAS', 'COLORS_INPUT', 'COLOR_LAYER', 'PROACTIVE_CONTROL', 'RESPONSE_LAYER', 'TASK_LAYER', 'WORDS_INPUT', 'WORD_LAYER'],
     links: 16,
   },
-  // Not yet: Nieuwenhuis2005_AttentionalBlink.py. The app doesn't draw its LC's ObjectiveMechanism
-  // ('Combine values'), which the script builds inline, nor its two links.
+  // Its LC's ObjectiveMechanism ('Combine values') is built inline, as an argument; the app used to
+  // leave it and its two links out.
+  'Nieuwenhuis2005_AttentionalBlink.py': {
+    compositions: ['Composition-0'],
+    layers: ['Combine values', 'DECISION LAYER', 'INPUT LAYER', 'LC', 'RESPONSE LAYER'],
+    links: 8,
+  },
 };
 const modelPath = (work: string, file: string) => (MODELS[file].script ? path.join(work, file) : path.join(PUBLISHED, file));
 

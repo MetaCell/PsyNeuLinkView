@@ -129,7 +129,10 @@ def apply_parameter_edits(source, edits, components, namespace):
         name, param = edit["node"], edit["param"]
         component = components.get(name)
         if component is None:
-            raise ScriptEditError(f"Can't find '{name}' in the model")
+            # components only has what the script stored in variables: this one was built inside
+            # another call (e.g. objective_mechanism=pnl.ObjectiveMechanism(...)).
+            raise ScriptEditError(f"'{name}' isn't stored in a variable in your script (it's made inside "
+                                  f"another call), so its {param} can't be written into the script")
         variables = {var for var, value in namespace.items() if value is component}
         # Re-parse after every edit: each one moves the positions of what follows.
         text = _Text(source)

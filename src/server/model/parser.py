@@ -200,6 +200,24 @@ class ModelParser:
         except Exception as e:
             print("Error parsing node ", e)
             print(traceback.format_exc())
+        self.add_unassigned_nodes()
+
+    def add_unassigned_nodes(self):
+        """Registers the layers of each composition that the script didn't assign to a variable,
+        so the app draws them too: layers built inline, in pathways=[pnl.TransferMechanism(...)]
+        or as an argument (Nieuwenhuis et al. 2005's LC gets its ObjectiveMechanism as
+        objective_mechanism=pnl.ObjectiveMechanism(...)). The app types each layer from its
+        summary; without one, it left the layer and its links out."""
+        mechanisms = self.model_nodes[PNLTypes.MECHANISMS.value]
+        for composition in list(self.model_nodes[PNLTypes.COMPOSITIONS.value].values()):
+            for node in composition.nodes:
+                if str(node.name) in mechanisms or node.componentType not in self.psyneulink_mechanism_classes:
+                    continue
+                try:
+                    self.add_to_type(node)
+                    self.add_to_summary(node)
+                except Exception as e:
+                    pnls_utils.logError(f"Could not read {node.name}: {e}")
 
 
     def compute_model_tree(self):
