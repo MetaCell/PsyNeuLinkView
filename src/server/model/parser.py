@@ -294,6 +294,8 @@ class ModelParser:
     # (28px) above the composition's box. At y=0 the chip ended up behind the app's header,
     # with the icon that opens the composition unreachable.
     TOP_MARGIN = 60
+    # Room between two top-level compositions placed side by side.
+    COMPOSITION_GAP = 100
 
     @staticmethod
     def shift_coordinates(coordinates, dx, dy):
@@ -316,7 +318,10 @@ class ModelParser:
                 # if it's a mechanism it has a position
                 elif 'pos' in child:
                     composition['objects'][cidx]['pos'] = self.shift_coordinates(child['pos'], spacing, dy)
-            spacing += 700
+            # The next one starts 700 to the right, or past this one if it's wider: a fixed 700
+            # let a wide composition (e.g. several unlinked layers side by side) cover the next.
+            llx, _, urx, _ = (float(v) for v in composition['bb'].split(','))
+            spacing += max(700, urx - llx + self.COMPOSITION_GAP)
             self.graphviz_graph[PNLTypes.COMPOSITIONS.value][idx] = json.dumps(composition)
 
         # space the mechanisms

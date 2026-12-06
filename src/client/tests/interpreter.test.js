@@ -131,3 +131,14 @@ describe('compositions without links or layers', () => {
         expect(options.get('height')).toBe(450);
     });
 });
+
+// Removing a link the graph doesn't have (e.g. removed already) leaves the others: it used to
+// remove the last one (splice(-1, 1)).
+test('removing a link the graph does not have leaves the others', () => {
+    const metaGraph = testModelSingleton().getMetaGraph();
+    const links = [...metaGraph.getLinks()];
+    const removed = links[0];
+    metaGraph.removeLink(removed, false);
+    metaGraph.removeLink(removed, false);
+    expect(metaGraph.getLinks()).toEqual(links.slice(1));
+});
