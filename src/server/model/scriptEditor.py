@@ -20,10 +20,12 @@ class ScriptEditError(Exception):
 
 def to_source(param, value):
     """The Python source for a value from the app's properties panel, or None to remove it.
-    The panel holds source text ("0.2", "pnl.Logistic(gain=2)"), booleans for switches, and
-    "" for a cleared field."""
-    if value is None or (isinstance(value, str) and value.strip() == ""):
+    The panel holds source text ("0.2", "pnl.Logistic(gain=2)"), booleans for switches, None
+    for a value PsyNeuLink left as None, and "" for a cleared field."""
+    if isinstance(value, str) and value.strip() == "":
         return None
+    if value is None:
+        return "None"
     if isinstance(value, bool):
         return "True" if value else "False"
     if isinstance(value, (int, float)):
@@ -142,3 +144,88 @@ def apply_parameter_edits(source, edits, components, namespace):
             start, end, replacement = splice
             source = (text.data[:start] + replacement + text.data[end:]).decode("utf-8")
     return source
+
+
+# Adding to a script ----------------------------------------------------------------------------
+# Layers and links added in the app are written into the script as new lines, e.g.
+#
+#     # Added in PsyNeuLink Viewer
+#     TransferMechanism1 = pnl.TransferMechanism(name = 'TransferMechanism1', ...)
+#     Bidirectional_Stroop.add_node(TransferMechanism1)
+#
+# placed right after the last top-level line that builds what they refer to (creates the
+# composition or a layer they link to, or adds to the composition), so before any code that runs
+# or plots the model. The rest of the file stays byte for byte as it was. When that spot isn't
+# clear, e.g. a layer is made inside a function or a loop, nothing is written (ScriptEditError).
+
+ADDED_HEADER = "# Added in PsyNeuLink Viewer"
+
+
+def _stored_names(node):
+    """The names a statement assigns, not counting those local to functions it defines."""
+    names = set()
+    stack = [node]
+    while stack:
+        current = stack.pop()
+        if isinstance(current, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names.add(current.name)
+            continue
+        if isinstance(current, ast.Lambda):
+            continue
+        if isinstance(current, ast.Name) and isinstance(current.ctx, (ast.Store, ast.Del)):
+            names.add(current.id)
+        elif isinstance(current, ast.alias):
+            names.add((current.asname or current.name).split(".")[0])
+        stack.extend(ast.iter_child_nodes(current))
+    return names
+
+
+def _builds_on(statement, variables, methods):
+    """Whether statement is a call like comp.add_node(...) on one of variables."""
+    if not isinstance(statement, ast.Expr) or not isinstance(statement.value, ast.Call):
+        return False
+    func = statement.value.func
+    return (isinstance(func, ast.Attribute) and func.attr in methods
+            and isinstance(func.value, ast.Name) and func.value.id in variables)
+
+
+def script_names(source):
+    """Every name the script uses or assigns anywhere, for new variables to keep clear of."""
+    nodes = list(ast.walk(ast.parse(source)))
+    return {n.id for n in nodes if isinstance(n, ast.Name)} | {n.arg for n in nodes if isinstance(n, ast.arg)} | \
+        {(n.asname or n.name).split(".")[0] for n in nodes if isinstance(n, ast.alias)}
+
+
+def insert_lines(source, lines, refers_to, methods):
+    """Returns source with lines added after the last top-level statement that assigns one of
+    refers_to (the variables the lines use) or builds on one (a call to one of methods, like
+    add_node). Raises ScriptEditError if one of refers_to is assigned anywhere but in a plain
+    top-level statement, since then where (or whether) it exists isn't clear."""
+    tree = ast.parse(source)
+    anchor = None
+    for statement in tree.body:
+        stored = _stored_names(statement) & refers_to
+        if stored and not isinstance(statement, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+            raise ScriptEditError(
+                f"'{sorted(stored)[0]}' is set inside a block of code (a loop, a function, an if...), "
+                "so it isn't clear where to add to it")
+        if stored or _builds_on(statement, refers_to, methods):
+            anchor = statement
+    if refers_to and anchor is None:
+        raise ScriptEditError(f"Can't find where the script creates '{sorted(refers_to)[0]}'")
+    text = _Text(source)
+    if anchor is None:
+        position = len(text.data)
+    else:
+        line = anchor.end_lineno            # the line after the statement (and any comment on it)
+        position = text.line_starts[line] if line < len(text.line_starts) else len(text.data)
+    before, after = text.data[:position], text.data[position:]
+    block = "\n".join([ADDED_HEADER] + list(lines)) + "\n"
+    # A blank line before and after, as a section of its own.
+    if before and not before.endswith(b"\n"):
+        block = "\n\n" + block
+    elif before and not before.endswith(b"\n\n"):
+        block = "\n" + block
+    if after.strip() and not after.startswith(b"\n"):
+        block += "\n"
+    return (before + block.encode("utf-8") + after).decode("utf-8")

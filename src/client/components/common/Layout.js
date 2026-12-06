@@ -119,13 +119,14 @@ class Layout extends React.Component {
   }
 
   saveModel = async (data) => {
-    // Structural changes to a hand-written script: the copy can't be the script with the changes
+    // Something removed or renamed in a hand-written script: the copy can't be the script with the changes
     // written in, it would be generated from the diagram, so ask first. (The open file isn't
     // touched either way.)
     if (ModelSingleton.wouldRewriteScript() && !(await confirmRewriteScript({ saveAs: true }))) return;
     this.props.setSpinner(true);
     const model = this.modelHandler.serializeModel();
-    // Parameter changes only: the copy is the script with just those written in (see getEdits).
+    // Changed parameters and added layers and links: the copy is the script with just those
+    // written in (see getEdits).
     model.__edits = ModelSingleton.getEdits();
     window.api.send("toRPC", {type: rpcMessages.SAVE_MODEL_AS, payload: {
       model: JSON.stringify(model),

@@ -26,9 +26,11 @@ checks that what the viewer shows and runs is the model in the file:
 5. After changing `integration_rate` in the app, running writes just that argument into the file
    and the results again match plain PsyNeuLink.
 6. **Update Model** writes just the changed argument.
-
-7. Adding a layer to it and clicking **Update Model** asks before rewriting the script, and Cancel
-   leaves the file untouched.
+7. **Save As** writes the script, with the changes made in the app, to the new file and leaves the
+   open one untouched.
+8. A layer dropped on the composition and linked both ways with a recurrent layer is written into
+   the file as new lines after the composition (the rest of the file stays as it was), without
+   asking to rewrite the script, and running gives the same results as plain PsyNeuLink.
 
 `build-a-model.spec.ts` builds a model from scratch the way a user does: it drags a composition
 and two layers from the sidebar, links them with the link tool, saves with **Update Model** (the

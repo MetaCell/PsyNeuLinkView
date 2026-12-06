@@ -19,10 +19,13 @@ class VariableNames:
 
     RESERVED = set(keyword.kwlist) | {"pnl", "np", "psyneulink"}
 
-    def __init__(self, preferred=None):
+    def __init__(self, preferred=None, reserved=()):
+        # reserved: other names to keep clear of, e.g. every name a script uses when lines are
+        # added to it (a new layer mustn't overwrite one of its variables).
         self.preferred = preferred or {}
         self.by_name = {}
         self.taken = set(self.RESERVED)
+        self.reserved = set(reserved) - set(self.preferred.values())
 
     @staticmethod
     def from_name(name):
@@ -36,7 +39,7 @@ class VariableNames:
             if not (variable and variable.isidentifier() and variable not in self.taken):
                 variable = self.from_name(name)
             base, n = variable, 2
-            while variable in self.taken:
+            while variable in self.taken or variable in self.reserved:
                 variable, n = f"{base}_{n}", n + 1
             self.taken.add(variable)
             self.by_name[name] = variable
@@ -44,9 +47,13 @@ class VariableNames:
 
 
 class CodeGenerator:
-    def __init__(self, serialisedModel, fst, oldFST=None, comments=[], assigns=None, variables=None):
+    def __init__(self, serialisedModel, fst=None, oldFST=None, comments=[], assigns=None, variables=None,
+                 reserved=(), only=None):
         # variables: {component name: the variable the loaded script used for it}, kept as is.
-        PythonNode.names = VariableNames(variables)
+        # only: the names of the components to write code for (None: all of them); the others are
+        # only there to be referred to, e.g. the existing layers a new link connects.
+        PythonNode.names = VariableNames(variables, reserved)
+        self.only = only
         self.fst = fst
         self.prevFST = oldFST
         self.comments = comments
@@ -71,7 +78,15 @@ class CodeGenerator:
         self.consume_projections()
         self.fill_instructions()
         self.build_model()
-        self.populate_fst()
+        if self.fst is not None:
+            self.populate_fst()
+
+    def writes(self, node):
+        return self.only is None or node.get_name() in self.only
+
+    def get_lines(self):
+        """The generated code, one statement per line, without the blank lines between parts."""
+        return [i for i in self.instructions if i.strip()]
 
     def populate_fst(self):
         src_index = len(self.fst.node_list)
@@ -85,19 +100,19 @@ class CodeGenerator:
 
     def fill_instructions(self):
         self.add_new_lines()
-        for mechanism in self.mechanisms:
+        for mechanism in filter(self.writes, self.mechanisms):
             if len(mechanism.get_pre_src_instructions()) > 0:
                 self.instructions.extend(mechanism.get_pre_src_instructions())
             self.instructions.append(mechanism.get_python_src())
             if len(mechanism.get_post_src_instructions()) > 0:
                 self.instructions.extend(mechanism.get_post_src_instructions())
-        for projection in self.projections:
+        for projection in filter(self.writes, self.projections):
             if len(projection.get_pre_src_instructions()) > 0:
                 self.instructions.extend(projection.get_pre_src_instructions())
             self.instructions.append(projection.get_python_src())
             if len(projection.get_post_src_instructions()) > 0:
                 self.instructions.extend(projection.get_post_src_instructions())
-        for composition in self.compositions:
+        for composition in filter(self.writes, self.compositions):
             if len(composition.get_pre_src_instructions()) > 0:
                 self.instructions.extend(composition.get_pre_src_instructions())
             self.instructions.append(composition.get_python_src())
@@ -107,13 +122,13 @@ class CodeGenerator:
 
     def build_model(self):
         self.add_new_lines()
-        for mechanism in self.mechanisms:
+        for mechanism in filter(self.writes, self.mechanisms):
             if mechanism.get_parent() is not None:
                 self.instructions.append(
                     PythonNode.names(mechanism.get_parent()) + ".add_node(" + mechanism.get_variable() + ")"
                 )
         self.add_new_lines()
-        for projection in self.projections:
+        for projection in filter(self.writes, self.projections):
             if projection.get_parent() is not None:
                 self.instructions.append(
                     PythonNode.names(projection.get_parent())
@@ -122,7 +137,7 @@ class CodeGenerator:
                     + ")"
                 )
         self.add_new_lines()
-        for composition in self.compositions:
+        for composition in filter(self.writes, self.compositions):
             if composition.get_parent() is not None:
                 self.instructions.append(
                     PythonNode.names(composition.get_parent())
@@ -131,7 +146,7 @@ class CodeGenerator:
                     + ")"
                 )
         self.add_new_lines()
-        for composition in self.compositions:
+        for composition in filter(self.writes, self.compositions):
             if len(composition.get_post_src_instructions()) > 0:
                 self.instructions.extend(composition.get_post_src_instructions())
 

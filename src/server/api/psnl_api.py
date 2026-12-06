@@ -178,14 +178,16 @@ class APIHandler():
         return self.filepath is not None and self.modelParser.fst is not None
 
     def applyEdits(self, edits):
-        """Writes parameter changes from the app into the model's file, one argument at a time,
-        and rebuilds the model from it. The file is only written if the result builds."""
+        """Writes the changes made in the app into the model's file (parameters one argument at a
+        time, added layers and links as new lines) and rebuilds the model from it. The file is
+        only written if the result builds."""
         write_file_safely(self.filepath, self.modelParser.apply_edits(edits))
 
     def updateModel(self, model):
-        # Parameter changes only ("__edits", from the app): write just those into the script.
-        # Anything else (structural changes, or a model not loaded from a file) regenerates the
-        # script from the app's model, which loses what the app can't represent.
+        # Changed parameters and added layers and links ("__edits", from the app): write just
+        # those into the script. Anything else (something removed or renamed, or a model not
+        # loaded from a file) regenerates the script from the app's model, which loses what the
+        # app can't represent.
         edits = model.pop('__edits', None) if isinstance(model, dict) else None
         if isinstance(edits, list) and self.scriptLoaded():
             self.applyEdits(edits)
@@ -202,8 +204,8 @@ class APIHandler():
         # The app's own version of the model leaves out what it can't represent (weights,
         # functions, the script's own variables), so it isn't what runs, where avoidable:
         # - unchanged in the app: rebuild the model from its script, so every run starts fresh;
-        # - only parameters changed (data['edits']): write them into the script one argument at
-        #   a time, then rebuild;
+        # - parameters changed or layers and links added (data['edits']): write them into the
+        #   script (one argument at a time, or as new lines), then rebuild;
         # - anything else (structural changes, or no script): updateModel regenerates the script.
         unedited = data.get('edited') is False and self.scriptLoaded()
         edits = data.get('edits') if self.scriptLoaded() and not unedited else None
@@ -228,9 +230,10 @@ class APIHandler():
 
     def saveModel(self, path, model):
         """Save As: writes the model to path, never to the open file, and works on path from
-        then on. With a script open and only parameter changes in the app ("__edits"), the
-        copy is that script with the changes written in, so nothing is lost. Otherwise (no
-        script, or structural changes) the copy is generated from the app's model."""
+        then on. With a script open and only changed parameters or added layers and links in the
+        app ("__edits"), the copy is that script with the changes written in, so nothing is
+        lost. Otherwise (no script, or something removed or renamed) the copy is generated from
+        the app's model."""
         edits = model.pop('__edits', None) if isinstance(model, dict) else None
         if isinstance(edits, list) and self.scriptLoaded():
             source = self.modelParser.apply_edits(edits) if edits else self.modelParser.fst.dumps()

@@ -37,16 +37,18 @@ export const ConfirmRegenerateDialog = () => {
   const text = pending.saveAs
     ? {
       title: 'Save a generated copy?',
-      what: "Layers, links or ports were added or removed. Changes like these can't be written into " +
-        'your script line by line yet, so the copy would be generated from the diagram instead.',
+      what: 'Layers, links or ports were removed, renamed or moved. Changes like these ' +
+        "can't be written into your script line by line yet, so the copy would be generated from " +
+        'the diagram instead.',
       lost: "Anything the diagram doesn't show would be missing from the copy: link weights, " +
         "comments, the script's own variables and helper code. Your original file isn't changed.",
       yes: 'Save the generated copy',
     }
     : {
       title: 'Rewrite the script?',
-      what: "Layers, links or ports were added or removed. Changes like these can't be written into " +
-        'your script line by line yet, so the whole script would be rewritten from the diagram.',
+      what: 'Layers, links or ports were removed, renamed or moved. Changes like these ' +
+        "can't be written into your script line by line yet, so the whole script would be " +
+        'rewritten from the diagram.',
       lost: "Anything the diagram doesn't show would be lost: link weights, comments, the script's " +
         'own variables and helper code. Make a copy of the file first if you want to keep it.',
       yes: 'Rewrite the script',
