@@ -38,6 +38,9 @@ import {
 } from '../../../resources/model';
 import { CreateLinkState } from '../../../model/state/CreateLinkState';
 import { CustomLinkFactory } from './projections/CustomLinkFactory';
+import { ZoomControls } from './ZoomControls';
+import { fitToWindow, installCanvasNavigation, setActiveEngine, MIN_ZOOM_ON_OPEN } from './canvasNavigation';
+import { installDelete } from './deleteSelection';
 import LinkWeightsHover from './projections/LinkWeightsHover';
 // * use custom port factory when need arises
 // import { CustomPortFactory } from './projections/CustomPortFactory';
@@ -145,6 +148,44 @@ class MainEdit extends React.Component {
 
   onMount(engine) {
     this.engine = engine;
+    installCanvasNavigation(engine);
+    installDelete(engine);
+    setActiveEngine(engine);
+    if (isDetachedMode(this)) {
+      // An opened composition: fit its layers in the dialog (they keep the positions they have
+      // in the whole model, so they'd mostly be off to the right and below).
+      this.fitWhenDrawn(engine, null, 0);
+      return;
+    }
+    // The diagram library makes a new engine (at 100%, unmoved) whenever the canvas is drawn
+    // again, e.g. after closing a composition: keep the view the user had of this model, and fit
+    // a newly opened model to the window.
+    const key = this.props.modelKey;
+    const model = engine.getModel();
+    if (this.view && this.view.key === key) {
+      model.setZoomLevel(this.view.zoom);
+      model.setOffset(this.view.x, this.view.y);
+      engine.repaintCanvas();
+    } else {
+      this.fitWhenDrawn(engine, key, 0);
+    }
+    const remember = () => {
+      if (this.engine === engine) {
+        this.view = { key, zoom: model.getZoomLevel(), x: model.getOffsetX(), y: model.getOffsetY() };
+      }
+    };
+    model.registerListener({ zoomUpdated: remember, offsetUpdated: remember });
+  }
+
+  // Fits the model to the window once its nodes are drawn (a frame or two after mounting).
+  fitWhenDrawn(engine, key, attempt) {
+    if (this.engine !== engine || attempt > 30) return;
+    if (fitToWindow(engine, { minZoom: MIN_ZOOM_ON_OPEN })) {
+      const model = engine.getModel();
+      if (key !== null) this.view = { key, zoom: model.getZoomLevel(), x: model.getOffsetX(), y: model.getOffsetY() };
+    } else {
+      window.requestAnimationFrame(() => this.fitWhenDrawn(engine, key, attempt + 1));
+    }
   }
 
   updateSelectedSidebarItem(id) {
@@ -202,6 +243,8 @@ class MainEdit extends React.Component {
               <Typography>
                 {this.props.compositionOpened.getOption('name')}
               </Typography>
+              {/* Inside the dialog, which would cover them otherwise. */}
+              <ZoomControls />
               <MetaDiagram
                 ref={this.modelHandler.getMetaRef()}
                 metaCallback={this.metaCallback}
@@ -285,6 +328,7 @@ class MainEdit extends React.Component {
           />
         )}
         <Sidebar />
+        {this.props.compositionOpened === undefined && <ZoomControls />}
         <LinkWeightsHover />
       </div>
     );

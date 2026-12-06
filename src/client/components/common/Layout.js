@@ -16,6 +16,7 @@ import { CondaSelectionDialog } from "./CondaSelectionDialog";
 import { MetaGraphEventTypes } from '../../model/graph/eventsHandler';
 import { PNLSummary, PNLLoggables, PNLDefaults, PNLParameters, PNLWeights, PNLScript } from '../../../constants';
 import { ConfirmRegenerateDialog, confirmRewriteScript } from './ConfirmRegenerateDialog';
+import { sendScriptRequest, cantAddLines, resendAsRewrite, takeRewritten } from '../../model/scriptRequests';
 import {
   openFile,
   loadModel,
@@ -88,20 +89,35 @@ class Layout extends React.Component {
         messageHandler(data, {
           [rpcMessages.MODEL_LOADED]: this.loadModel,
           [rpcMessages.PYTHON_MODEL_UPDATED]: () => {
-            // The file was just written from the app's model, so they match again.
-            ModelSingleton.markUnedited();
+            if (this.savingPath) {
+              // Save As: the app now works on the new file.
+              this.currentPath = this.savingPath;
+              this.savingPath = null;
+            }
+            this.fileWritten();
             this.props.setSpinner(false);
           },
           [rpcMessages.SEND_RUN_RESULTS]: (data) => {
             const results = JSON.parse(data);
-            // Running wrote any changes made in the app into the model's file: they match again.
-            ModelSingleton.markUnedited();
+            this.fileWritten();
             this.props.setResults(results);
             this.props.changeView(GUIViews.VIEW);
             this.props.setSpinner(false)
           },
-          [rpcMessages.BACKEND_ERROR]: (data) => {
+          [rpcMessages.BACKEND_ERROR]: async (data) => {
             this.props.setSpinner(false);
+            this.savingPath = null;
+            // The added layers and links couldn't be written into the script as new lines: offer
+            // to have PsyNeuLink rewrite it instead.
+            const cantAdd = cantAddLines(data);
+            if (cantAdd) {
+              if (await confirmRewriteScript(cantAdd)) {
+                this.props.setSpinner(true);
+                if (cantAdd.saveAs) this.savingPath = this.lastSavePath;
+                resendAsRewrite();
+              }
+              return;
+            }
             this.props.setShowErrorDialog(true, data.message, data.stack);
           }
         })
@@ -118,22 +134,33 @@ class Layout extends React.Component {
     this.modelHandler.getMetaGraph().removeListener(this.handleMetaGraphChange);
   }
 
+  // The file was written with the changes made in the app, so they match again. After a rewrite
+  // the file is PsyNeuLink's new script: open it again, so the diagram shows what's in it.
+  fileWritten = () => {
+    if (takeRewritten() && this.currentPath) {
+      this.openModel(this.currentPath);
+    } else {
+      ModelSingleton.markUnedited();
+    }
+  }
+
   saveModel = async (data) => {
-    // Structural changes to a hand-written script: the copy can't be the script with the changes
+    // Something removed or renamed in a hand-written script: the copy can't be the script with the changes
     // written in, it would be generated from the diagram, so ask first. (The open file isn't
     // touched either way.)
     if (ModelSingleton.wouldRewriteScript() && !(await confirmRewriteScript({ saveAs: true }))) return;
     this.props.setSpinner(true);
     const model = this.modelHandler.serializeModel();
-    // Parameter changes only: the copy is the script with just those written in (see getEdits).
+    // Changed parameters and added layers and links: the copy is the script with just those
+    // written in (see getEdits).
     model.__edits = ModelSingleton.getEdits();
-    window.api.send("toRPC", {type: rpcMessages.SAVE_MODEL_AS, payload: {
-      model: JSON.stringify(model),
-      path: data
-    }});
+    this.savingPath = data;
+    this.lastSavePath = data;
+    sendScriptRequest(rpcMessages.SAVE_MODEL_AS, { model: JSON.stringify(model), path: data });
   }
 
   openModel = (data) => {
+    this.currentPath = data;
     this.props.setSpinner(true);
     window.api.send("toRPC", {type: rpcMessages.LOAD_MODEL, payload: data});
   }

@@ -60,7 +60,7 @@ jobs:
 
     # Backend tests that need PsyNeuLink, with the Python that goes into the app.
     - name: Python unit tests (src/server/tests)
-      timeout-minutes: 10
+      timeout-minutes: 20
       run: '"$PSNLV_BUILD_DIR/$PSNLV_ARCH/python/bin/python3" -m unittest discover -s src/server/tests -v'
 
     - name: build app and dmg

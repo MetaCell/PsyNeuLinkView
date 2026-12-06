@@ -9,9 +9,12 @@ from io import StringIO
 from utils import PNLTypes, PNLConstants, extract_defaults, PNLCompositions
 from redbaron import RedBaron
 from model.scriptParameters import script_parameters, link_weights
-from model.scriptEditor import apply_parameter_edits
+from model.scriptEditor import apply_parameter_edits, insert_lines, script_names, ScriptEditError, \
+    CANT_ADD_LINES
 from model.modelGraph import ModelGraph
-from model.codeGenerator import CodeGenerator
+from model.codeGenerator import CodeGenerator, PythonNode, VariableNames
+from model.scriptRewrite import describe, differences, export_script, top_level, trial_results, \
+    input_layer_names, results_differ
 import traceback
 
 pnls_utils = utils.PNLUtils()
@@ -119,6 +122,13 @@ class ModelParser:
 
 
     def extract_data_from_model(self):
+        self.execute_script()
+        self.get_model_nodes()
+        self.compute_model_tree()
+
+    def execute_script(self):
+        """Runs the script's model-building statements, without reading anything from the model
+        (extract_data_from_model also reads each component's summary)."""
         self.all_assigns = self.fst.find_all("assign", recursive=False)
         self.comments = self.fst.find_all("comment", recursive=False)
         self.all_imports = self.fst.find_all("import", recursive=False)
@@ -129,8 +139,6 @@ class ModelParser:
             self.all_assigns_dict[i.name.value].append(i)
         self.psyneulink_instance.clear_registry()
         self.execute_ast()
-        self.get_model_nodes()
-        self.compute_model_tree()
 
 
     def parse_model(self, src):
@@ -268,6 +276,8 @@ class ModelParser:
     # (28px) above the composition's box. At y=0 the chip ended up behind the app's header,
     # with the icon that opens the composition unreachable.
     TOP_MARGIN = 60
+    # Room between two top-level compositions placed side by side.
+    COMPOSITION_GAP = 100
 
     @staticmethod
     def shift_coordinates(coordinates, dx, dy):
@@ -289,7 +299,10 @@ class ModelParser:
                 # if it's a mechanism it has a position
                 elif 'pos' in child:
                     composition['objects'][cidx]['pos'] = self.shift_coordinates(child['pos'], spacing, dy)
-            spacing += 700
+            # The next one starts 700 to the right, or past this one if it's wider: a fixed 700
+            # let a wide composition (e.g. several unlinked layers side by side) cover the next.
+            llx, _, urx, _ = (float(v) for v in composition['bb'].split(','))
+            spacing += max(700, urx - llx + self.COMPOSITION_GAP)
             self.graphviz_graph[PNLTypes.COMPOSITIONS.value][idx] = json.dumps(composition)
 
         # space the mechanisms
@@ -458,20 +471,293 @@ class ModelParser:
 
 
     def apply_edits(self, edits):
-        """Writes parameter changes from the app into the loaded script (see scriptEditor.py) and
-        rebuilds the model from it. Returns the new source, for the caller to save. If the edited
-        script doesn't build, the previous model is restored and the error raised."""
+        """Writes the changes made in the app into the loaded script and rebuilds the model from
+        it. Returns the new source, for the caller to save. If the edited script doesn't build,
+        the previous model is restored and the error raised, so the file is never written then.
+
+        edits: parameter changes, {"node", "param", "value"}, written into the call that creates
+        each component (see scriptEditor.py), and additions, {"add": "node", "kind", "node"} or
+        {"add": "link", "link"}, written as new lines (see add_to_script). Changes that can't be
+        written line by line ({"remove": "node" | "link", ...}, {"move": "node", ...}, or
+        {"rewrite": True} to ask for it) rewrite the whole script instead (see rewrite)."""
+        if any("remove" in e or "move" in e or e.get("rewrite") for e in edits):
+            return self.rewrite(edits)
         old_fst = self.fst
-        components = {**self.model_nodes[PNLTypes.MECHANISMS.value], **self.model_nodes[PNLTypes.COMPOSITIONS.value]}
-        source = apply_parameter_edits(old_fst.dumps(), edits, components, self.localvars)
+        components = self.script_components()
+        changes = [e for e in edits if "add" not in e]
+        additions = [e for e in edits if "add" in e]
+        # An addition already in the script was written by an earlier Run whose results never
+        # made it back to the app (e.g. the run failed), so the app still has it as new: only its
+        # values may have changed since. (The app gives new layers names no other component has,
+        # and new links ids, which the projections written for them are named after.) Values are
+        # written the way the lines were, so writing them again changes nothing; empty ones were
+        # left out of the line (or given a required default), so they're left alone.
+        new_nodes = []
+        for addition in additions:
+            node = addition.get("node") if addition["add"] == "node" else None
+            if node is not None and str(node.get("name")) in components:
+                values = {param: PythonNode.extract_param(None, value)
+                          for param, value in node.get("class_inputs", {}).items()
+                          if param not in ("pnlClass", "Loggables")}
+                changes += [{"node": str(node["name"]), "param": param, "value": value}
+                            for param, value in values.items() if value != ""]
+            elif node is not None:
+                new_nodes.append(addition)
+        new_links = [a for a in additions if a["add"] == "link" and not self.link_written(a["link"])]
+        source = apply_parameter_edits(old_fst.dumps(), changes, components, self.localvars)
+        if new_nodes or new_links:
+            try:
+                source = self.add_to_script(source, new_nodes, new_links)
+            except ScriptEditError as e:
+                # The app then offers to regenerate the script instead (see Layout.js).
+                raise ScriptEditError(f"{CANT_ADD_LINES} {e}") from e
         try:
             self.reset_env()
             self.fst = RedBaron(source)
             self.extract_data_from_model()
+            for addition in new_nodes:
+                name = str(addition["node"]["name"])
+                if name not in self.script_components():
+                    raise ScriptEditError(f"{CANT_ADD_LINES} '{name}' isn't in the model after adding it")
+            for addition in new_links:
+                if not self.link_written(addition["link"]):
+                    link = addition["link"]
+                    raise ScriptEditError(f"{CANT_ADD_LINES} the link from '{link['source']}' to "
+                                          f"'{link['target']}' isn't in the model after adding it")
+        except ScriptEditError:
+            self.restore_model(old_fst)
+            raise
         except Exception as e:
             self.restore_model(old_fst)
             raise Exception(f"The model doesn't build with these changes: {e}") from e
         return source
+
+    def rewrite(self, edits):
+        """Makes the changes to the live model and has PsyNeuLink write the script for it (see
+        scriptRewrite.py): values are written into the script first, then the model is built,
+        layers and links are added, moved and removed in it, and it's exported. Returns the new
+        source, which builds the same model (checked); otherwise nothing changes and
+        ScriptEditError says why."""
+        old_fst = self.fst
+        try:
+            changes = [e for e in edits if "param" in e]
+            source = apply_parameter_edits(old_fst.dumps(), changes, self.script_components(), self.localvars)
+            # Built afresh and exported once: PsyNeuLink 0.21.1 writes a broken script for a model
+            # it has serialized before (json_summary, which loading reads, does), referring to
+            # input ports the new script doesn't have.
+            self.reset_env()
+            self.fst = RedBaron(source)
+            self.execute_script()
+
+            additions = [e for e in edits if "add" in e]
+            new_nodes = [a for a in additions if a["add"] == "node" and str(a["node"]["name"]) not in self.script_components()]
+            new_links = [a for a in additions if a["add"] == "link" and not self.link_written(a["link"])]
+            if new_nodes or new_links:
+                lines, _ = self.addition_lines(source, new_nodes, new_links, self.name_every_component())
+                exec("\n".join(lines), self.globalvars, self.localvars)
+
+            removed = set()
+            for edit in edits:
+                if edit.get("move") == "node":
+                    self.move_node(edit)
+                elif edit.get("remove") == "node":
+                    removed.add(str(edit["node"]["name"]))
+                    self.remove_node(str(edit["node"]["name"]))
+            for edit in edits:
+                if edit.get("remove") == "link" and not {str(edit["link"].get("source")), str(edit["link"].get("target"))} & removed:
+                    self.remove_link(edit["link"])
+
+            compositions = top_level(self.all_compositions())
+            standalone = self.standalone_mechanisms(exclude=removed)
+            expected = describe(self.all_compositions(), standalone)
+            script = export_script(compositions, standalone)
+            inputs = input_layer_names(compositions)
+            expected_results = trial_results(compositions, inputs)
+
+            self.reset_env()
+            self.fst = RedBaron(script)
+            try:
+                self.extract_data_from_model()
+            except Exception as e:
+                # PsyNeuLink's exporter doesn't cover every model: for some, the script it writes
+                # doesn't build (e.g. a Stability output port, a custom function on an output port,
+                # an ObjectiveMechanism built inline), even with nothing changed.
+                raise ScriptEditError(f"PsyNeuLink can't write this model back as a script: the script it "
+                                      f"writes doesn't build ({e}). Your file wasn't changed.") from e
+            problem = differences(expected, describe(self.all_compositions(), self.standalone_mechanisms())) or \
+                results_differ(expected_results, trial_results(top_level(self.all_compositions()), inputs))
+            # The checks ran the new model: build it again, so runs start fresh.
+            self.reload_model()
+            if problem:
+                raise ScriptEditError(f"PsyNeuLink can't write this model back as a script: {problem}. "
+                                      "Your file wasn't changed.")
+        except ScriptEditError:
+            self.restore_model(old_fst)
+            raise
+        except Exception as e:
+            self.restore_model(old_fst)
+            raise Exception(f"The model can't be rewritten with these changes: {e}") from e
+        return script
+
+    def all_compositions(self):
+        """Every composition in the model: those in the script's variables and those inside them."""
+        found, stack = [], [c for c in self.script_components().values() if isinstance(c, pnl.Composition)]
+        while stack:
+            composition = stack.pop()
+            if any(composition is f for f in found):
+                continue
+            found.append(composition)
+            stack.extend(n for n in composition.nodes if isinstance(n, pnl.Composition))
+        return found
+
+    def standalone_mechanisms(self, exclude=()):
+        """The script's layers that aren't in any composition."""
+        members = [n for c in self.all_compositions() for n in c.nodes]
+        return [m for name, m in self.script_components().items()
+                if isinstance(m, pnl.Mechanism) and name not in exclude
+                and not isinstance(m, pnl.CompositionInterfaceMechanism)
+                and not any(m is n for n in members)]
+
+    def name_every_component(self):
+        """{name: variable} for every component in the model. Those the script didn't assign to a
+        variable (e.g. made inside a composition's call) get one in the model's namespace, so
+        lines added to the live model can refer to them."""
+        variables = self.script_variables()
+        for composition in self.all_compositions():
+            for component in [composition] + list(composition.nodes):
+                name = str(component.name)
+                if name not in variables:
+                    variable = "_pnlv_" + VariableNames.from_name(name)
+                    self.localvars[variable] = component
+                    variables[name] = variable
+        return variables
+
+    def component_named(self, name):
+        for composition in self.all_compositions():
+            if str(composition.name) == name:
+                return composition
+            for node in composition.nodes:
+                if str(node.name) == name:
+                    return node
+        return self.script_components().get(name)
+
+    def move_node(self, edit):
+        """Takes a layer out of the composition it was in ("from") and puts it in "to" (either may
+        be None: not in a composition). Its links in the old composition go with it."""
+        node = self.component_named(str(edit["node"]["name"]))
+        if node is None:
+            raise ScriptEditError(f"Can't find '{edit['node']['name']}' in the model")
+        old = self.component_named(str(edit["from"])) if edit.get("from") else None
+        new = self.component_named(str(edit["to"])) if edit.get("to") else None
+        if old is not None and node in old.nodes:
+            old.remove_node(node)
+        if new is not None and node not in new.nodes:
+            new.add_node(node)
+
+    def remove_node(self, name):
+        node = self.component_named(name)
+        for composition in self.all_compositions():
+            if node is not None and node in composition.nodes:
+                composition.remove_node(node)
+
+    def remove_link(self, link):
+        """Removes the projections from the link's source layer to its target layer."""
+        sender = self.component_named(str(link.get("source")))
+        receiver = self.component_named(str(link.get("target")))
+        for composition in self.all_compositions():
+            for projection in list(composition.projections):
+                if getattr(projection.sender, "owner", None) is sender and getattr(projection.receiver, "owner", None) is receiver:
+                    composition.remove_projection(projection)
+
+    def script_components(self):
+        """{name: component} for every component the script assigned to a variable."""
+        components = {}
+        for value in (self.localvars.values() if isinstance(self.localvars, dict) else []):
+            if hasattr(value, "componentType"):
+                components.setdefault(str(value.name), value)
+        return components
+
+    def composition_of(self, component):
+        """The name of the composition that has component as one of its nodes, if any."""
+        for name, composition in self.script_components().items():
+            if isinstance(composition, pnl.Composition) and component in composition.nodes:
+                return name
+        return None
+
+    @staticmethod
+    def link_name(link):
+        """The name the projection written for a link added in the app gets: "TASK to Extra"."""
+        return f"{link.get('source')} to {link.get('target')}"
+
+    def link_written(self, link):
+        """Whether the script has the projection written for the app's link: named after it
+        (link_name, or the app's id for the link, as earlier versions named it), from its source
+        layer to its target layer."""
+        components = self.script_components()
+        for name in (self.link_name(link), link.get("name"), link.get("id")):
+            projection = components.get(str(name)) if name else None
+            if (projection is not None
+                    and str(getattr(getattr(getattr(projection, "sender", None), "owner", None), "name", None)) == str(link.get("source"))
+                    and str(getattr(getattr(getattr(projection, "receiver", None), "owner", None), "name", None)) == str(link.get("target"))):
+                return True
+        return False
+
+    def add_to_script(self, source, new_nodes, new_links):
+        """source with lines that create the new components and links, placed after the model
+        is built (see scriptEditor.insert_lines)."""
+        lines, refers_to = self.addition_lines(source, new_nodes, new_links, self.script_variables())
+        return insert_lines(source, lines, refers_to, self.psyneulink_composition_manipulation_methods)
+
+    def addition_lines(self, source, new_nodes, new_links, variables):
+        """(lines, variables they refer to): the lines that create the new components and links,
+        generated the same way as a whole new script (codeGenerator.py), using variables
+        ({component name: variable}) for what the model already has. Links connect layers, not
+        the ports the app shows for them: the app names a loaded layer's ports after its links,
+        not after PsyNeuLink's ports."""
+        new_names = {str(a["node"]["name"]) for a in new_nodes}
+        generated = {PNLTypes.COMPOSITIONS.value: [], PNLTypes.PROJECTIONS.value: []}
+        refers_to = set()
+
+        def existing(name):
+            if name not in variables:
+                raise ScriptEditError(f"'{name}' isn't assigned to a variable in the script, so it can't be referred to")
+            refers_to.add(variables[name])
+
+        for addition in new_nodes:
+            node = addition["node"]
+            kind = addition.get("kind") or node.get("class_inputs", {}).get("pnlClass")
+            kind = PNLTypes.COMPOSITIONS.value if "Composition" in str(kind) else kind
+            generated.setdefault(kind, []).append(node)
+            parent = (node.get("graphPath") or [])[-2:-1]
+            if parent and parent[0] not in new_names:
+                existing(parent[0])
+        for addition in new_links:
+            link = addition["link"]
+            for end in (str(link.get("source")), str(link.get("target"))):
+                if end in new_names:
+                    continue
+                component = self.script_components().get(end)
+                if not isinstance(component, pnl.Mechanism):
+                    raise ScriptEditError(f"Links can only be added between layers ('{end}')")
+                existing(end)
+                kind = type(component).__name__
+                parent = self.composition_of(component)
+                if parent is not None:
+                    existing(parent)
+                if not any(n.get("name") == end for n in generated.get(kind, [])):
+                    # Only there to be referred to: no ports, so the link connects the layer.
+                    generated.setdefault(kind, []).append(
+                        {"id": end, "name": end, "graphPath": ([parent] if parent else []) + [end],
+                         "class_inputs": {"pnlClass": kind}, "ports": []})
+            generated[PNLTypes.PROJECTIONS.value].append({**link, "name": self.link_name(link)})
+        lines = CodeGenerator(generated, variables=variables, reserved=script_names(source),
+                              only=new_names | {self.link_name(a["link"]) for a in new_links}).get_lines()
+        # The lines say pnl.TransferMechanism(...): import psyneulink as pnl, unless the script did.
+        if self.localvars.get("pnl") is not pnl:
+            if "pnl" in script_names(source):
+                raise ScriptEditError("the script uses the name 'pnl' for something other than psyneulink")
+            lines = ["import psyneulink as pnl"] + lines
+        return lines, refers_to
 
 
     def apply_log_conditions(self, modelJson):

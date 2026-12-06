@@ -17,7 +17,14 @@ export function handlePostUpdates(event, context) {
             break;
         }
         case CallbackTypes.NODE_REMOVED: {
-            modelInstance.removeNode(node);
+            // meta-diagram reports any removed entity this way, links included (e.g. deleted with
+            // the Delete key, see deleteSelection.js). Either may already be out of the model.
+            const metaGraph = modelInstance.getMetaGraph();
+            if (typeof node?.getSourcePort === 'function') {
+                if (metaGraph.getLinks().includes(node)) modelInstance.removeLink(node, true);
+                break;
+            }
+            if (metaGraph.getNodes().includes(node)) modelInstance.removeNode(node);
             modelInstance.updateTreeModel();
             const modelTree = modelInstance.getTreeModel();
             context.props.setModelTree(modelTree);
