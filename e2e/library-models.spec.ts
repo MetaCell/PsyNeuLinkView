@@ -32,6 +32,9 @@ type Model = {
   update: Value,          // changed before Update Model, and (on another layer) after Save As
   linkWith: string,       // a new layer is linked both ways with this one
   dragOut: string,        // dragged out of the composition
+  // PsyNeuLink's exporter writes a script for this model that doesn't build, even with nothing
+  // changed, so the app can't rewrite it: it should say so and leave the file alone.
+  cantRewrite?: string,
 };
 
 const MODELS: Model[] = [
@@ -46,6 +49,7 @@ const MODELS: Model[] = [
     update: { layer: 'RESPONSE', label: 'Hetero', param: 'hetero', value: '-3.0' },
     linkWith: 'TASK DEMAND',
     dragOut: 'TASK INPUT',
+    cantRewrite: 'the DECISION ENERGY output port (pnl.Stability)',
   },
   {
     file: 'Cohen_Huston1994_HorseRace.py',
@@ -70,6 +74,7 @@ const MODELS: Model[] = [
     update: { layer: 'RESPONSE_LAYER', label: 'Hetero', param: 'hetero', value: '-3.0' },
     linkWith: 'TASK_LAYER',
     dragOut: 'BIAS',
+    cantRewrite: 'the custom functions on output ports',
   },
   {
     file: 'Nieuwenhuis2005_AttentionalBlink.py',
@@ -83,6 +88,7 @@ const MODELS: Model[] = [
     update: { layer: 'RESPONSE LAYER', label: 'Competition', param: 'competition', value: '0.5' },
     linkWith: 'DECISION LAYER',
     dragOut: 'RESPONSE LAYER',
+    cantRewrite: 'the LC\'s ObjectiveMechanism, built inline',
   },
 ];
 
@@ -384,7 +390,7 @@ for (const m of MODELS) {
       expectSameResults(results, plain(file, m.composition).results);
     });
 
-    test('8 a layer dragged out of the composition: asks, then PsyNeuLink rewrites the script', async () => {
+    test('8 a layer dragged out of the composition: asks, then PsyNeuLink rewrites the script (or says it can\'t)', async () => {
       const file = await open('dragout');
       const beforeCopy = path.join(work, `dragout before ${m.file}`);
       fs.copyFileSync(file, beforeCopy);
@@ -405,6 +411,17 @@ for (const m of MODELS) {
       await win.getByRole('button', { name: 'Update Model' }).click();
       await expect(win.getByText('Rewrite the script?')).toBeVisible();
       await win.getByRole('button', { name: 'Rewrite the script' }).click();
+      if (m.cantRewrite) {
+        // Refused, saying why, with the file left alone.
+        await expect.poll(() => win.evaluate(() => (window as any).__rpc.map((d: any) => d.type)), { timeout: 120_000 })
+          .toContain('backend_error');
+        await expect(win.getByText(/PsyNeuLink can't write this model back as a script/).first()).toBeVisible();
+        expect(fs.readFileSync(file, 'utf8')).toBe(fs.readFileSync(beforeCopy, 'utf8'));
+        // Close the message, or it stays over the next check.
+        await win.getByRole('button', { name: 'Close', exact: true }).click();
+        await expect(win.getByText(/PsyNeuLink can't write this model back as a script/)).toHaveCount(0);
+        return;
+      }
       await expect.poll(() => win.evaluate(() => (window as any).__rpc.map((d: any) => d.type)), { timeout: 120_000 })
         .toContain('model_loaded');
       await expect(win.locator(`.node[data-nodeid="${m.dragOut}"]`)).toHaveCount(1);
