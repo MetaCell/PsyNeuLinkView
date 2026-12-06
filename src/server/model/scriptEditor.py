@@ -159,6 +159,9 @@ def apply_parameter_edits(source, edits, components, namespace):
 # clear, e.g. a layer is made inside a function or a loop, nothing is written (ScriptEditError).
 
 ADDED_HEADER = "# Added in PsyNeuLink Viewer"
+# Starts the message when additions can't be written as new lines: the app looks for it to offer
+# regenerating the script instead (CANT_ADD_LINES in src/constants.ts).
+CANT_ADD_LINES = "Can't add these to the script line by line:"
 
 
 def _stored_names(node):

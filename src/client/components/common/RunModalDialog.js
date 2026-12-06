@@ -9,6 +9,7 @@ import { messageTypes, rpcMessages } from "../../../nodeConstants";
 import { useSelector, useDispatch } from "react-redux";
 import ModelSingleton from "../../model/ModelSingleton";
 import { confirmRewriteScript } from "./ConfirmRegenerateDialog";
+import { sendScriptRequest } from "../../model/scriptRequests";
 import { Button, Typography, TextField } from "@mui/material";
 import PlayArrowRoundedIcon from "@mui/icons-material/PlayArrowRounded";
 import { setInputData, setShowRunModalDialog, setSpinner } from "../../redux/actions/general";
@@ -56,7 +57,7 @@ export const RunModalDialog = ({
       edits: ModelSingleton.getEdits(),
     };
 
-    window.api.send("toRPC", {type: rpcMessages.RUN_MODEL, payload: run_model_request});
+    sendScriptRequest(rpcMessages.RUN_MODEL, run_model_request);
   }
 
   const onCloseRunModalDialog = () => {

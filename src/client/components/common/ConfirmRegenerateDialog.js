@@ -7,25 +7,28 @@ import { Button, Typography, Stack } from "@mui/material";
 const { lightBlack, buttonBorder, listItemActiveBg } = vars;
 
 /**
- * Asks before Run or Update Model rewrites a hand-written script from the app's model.
+ * Asks before Run, Update Model or Save As rewrites a hand-written script from the app's model.
  *
- * Changes to a model's structure (layers, links or ports added or removed) can't yet be written
- * into the script line by line, so the whole script would be regenerated from the diagram, which
- * loses what the diagram doesn't show: weights, comments, the script's variables and helper code.
+ * Changed values and added layers and links are written into the script line by line. Anything
+ * else (something removed, renamed or moved), or additions the backend couldn't place in the
+ * script, means regenerating the whole script from the diagram, which loses what the diagram
+ * doesn't show: weights, comments, the script's variables and helper code.
  *
  * Usage: `if (!(await confirmRewriteScript())) return;`
  */
 let ask = null;
 
 // saveAs: asking about Save As, which writes a new file (the open one isn't touched).
-export const confirmRewriteScript = ({ saveAs = false } = {}) =>
-  ask ? ask(saveAs) : Promise.resolve(window.confirm('Rewrite the script from the diagram?'));
+// reason: why the additions couldn't be written line by line (the backend's message), if that's
+// why; otherwise something was removed, renamed or moved.
+export const confirmRewriteScript = ({ saveAs = false, reason = null } = {}) =>
+  ask ? ask(saveAs, reason) : Promise.resolve(window.confirm('Rewrite the script from the diagram?'));
 
 export const ConfirmRegenerateDialog = () => {
   const [pending, setPending] = React.useState(null);
 
   React.useEffect(() => {
-    ask = (saveAs) => new Promise((resolve) => setPending({ resolve, saveAs }));
+    ask = (saveAs, reason) => new Promise((resolve) => setPending({ resolve, saveAs, reason }));
     return () => { ask = null; };
   }, []);
 
@@ -34,21 +37,21 @@ export const ConfirmRegenerateDialog = () => {
     pending.resolve(value);
     setPending(null);
   };
+  const why = pending.reason
+    ? `The layers and links you added can't be written into your script as new lines (${pending.reason}),`
+    : "Layers, links or ports were removed, renamed or moved. Changes like these can't be written " +
+      'into your script line by line yet,';
   const text = pending.saveAs
     ? {
       title: 'Save a generated copy?',
-      what: 'Layers, links or ports were removed, renamed or moved. Changes like these ' +
-        "can't be written into your script line by line yet, so the copy would be generated from " +
-        'the diagram instead.',
+      what: `${why} so the copy would be generated from the diagram instead.`,
       lost: "Anything the diagram doesn't show would be missing from the copy: link weights, " +
         "comments, the script's own variables and helper code. Your original file isn't changed.",
       yes: 'Save the generated copy',
     }
     : {
       title: 'Rewrite the script?',
-      what: 'Layers, links or ports were removed, renamed or moved. Changes like these ' +
-        "can't be written into your script line by line yet, so the whole script would be " +
-        'rewritten from the diagram.',
+      what: `${why} so the whole script would be rewritten from the diagram.`,
       lost: "Anything the diagram doesn't show would be lost: link weights, comments, the script's " +
         'own variables and helper code. Make a copy of the file first if you want to keep it.',
       yes: 'Rewrite the script',

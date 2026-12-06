@@ -16,6 +16,7 @@ import { CondaSelectionDialog } from "./CondaSelectionDialog";
 import { MetaGraphEventTypes } from '../../model/graph/eventsHandler';
 import { PNLSummary, PNLLoggables, PNLDefaults, PNLParameters, PNLWeights, PNLScript } from '../../../constants';
 import { ConfirmRegenerateDialog, confirmRewriteScript } from './ConfirmRegenerateDialog';
+import { sendScriptRequest, cantAddLines, resendWithoutEdits } from '../../model/scriptRequests';
 import {
   openFile,
   loadModel,
@@ -100,8 +101,18 @@ class Layout extends React.Component {
             this.props.changeView(GUIViews.VIEW);
             this.props.setSpinner(false)
           },
-          [rpcMessages.BACKEND_ERROR]: (data) => {
+          [rpcMessages.BACKEND_ERROR]: async (data) => {
             this.props.setSpinner(false);
+            // The added layers and links couldn't be written into the script as new lines: offer
+            // to regenerate it instead (no need to ask if the app generated it in the first place).
+            const cantAdd = cantAddLines(data);
+            if (cantAdd) {
+              if (!ModelSingleton.isScriptHandwritten() || await confirmRewriteScript(cantAdd)) {
+                this.props.setSpinner(true);
+                resendWithoutEdits();
+              }
+              return;
+            }
             this.props.setShowErrorDialog(true, data.message, data.stack);
           }
         })
@@ -128,10 +139,7 @@ class Layout extends React.Component {
     // Changed parameters and added layers and links: the copy is the script with just those
     // written in (see getEdits).
     model.__edits = ModelSingleton.getEdits();
-    window.api.send("toRPC", {type: rpcMessages.SAVE_MODEL_AS, payload: {
-      model: JSON.stringify(model),
-      path: data
-    }});
+    sendScriptRequest(rpcMessages.SAVE_MODEL_AS, { model: JSON.stringify(model), path: data });
   }
 
   openModel = (data) => {

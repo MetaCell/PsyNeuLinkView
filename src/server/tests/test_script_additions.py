@@ -9,6 +9,7 @@ Run with the app's Python (it needs psyneulink and redbaron), from the repositor
     python -m unittest discover -s src/server/tests
 """
 import difflib
+import json
 import os
 import shutil
 import sys
@@ -23,10 +24,14 @@ sys.path.insert(0, SERVER)
 # Graphviz's dot, which loading a model uses, is installed next to the app's Python.
 os.environ["PATH"] = os.path.dirname(sys.executable) + os.pathsep + os.environ.get("PATH", "")
 import api.psnl_api as psnl_api  # noqa: E402
-from model.scriptEditor import ScriptEditError, insert_lines  # noqa: E402
+from model.scriptEditor import CANT_ADD_LINES, ScriptEditError, insert_lines  # noqa: E402
 
 STROOP = os.path.join(SERVER, "..", "..", "test_models", "published", "Cohen_Huston1994_Stroop.py")
 COMPOSITION = "Bidirectional Stroop Model"
+# Each layer type the sidebar offers, as the app sends it when dropped (values as the app fills
+# them in, e.g. a matrix's 'HollowMatrix' as plain text), captured from the packaged app.
+with open(os.path.join(os.path.dirname(__file__), "fixtures", "app_new_layers.json")) as f:
+    APP_LAYERS = json.load(f)
 METHODS = ["add_node", "add_projection", "add_linear_processing_pathway"]
 
 
@@ -156,14 +161,43 @@ class StroopAdditionsTest(unittest.TestCase):
                                 namespace["words_input_layer"]: [[0, 1, 0]],
                                 namespace["task_input_layer"]: [[1, 0]]})
 
-    def test_doing_it_again_adds_nothing(self):
-        # e.g. Run wrote the lines but the run failed, so the app still has them as new.
-        edits = [{"add": "node", "kind": "TransferMechanism", "node": layer("Extra")},
-                 {"add": "link", "link": link("TASK_INPUT", "Extra", "link1")}]
-        self.update(*edits)
+    def test_every_layer_type_the_app_offers_and_doing_it_again_changes_nothing(self):
+        # Doing it again: e.g. Run wrote the lines but the run failed, so the app still has them
+        # as new. The values are written again the way they were first written.
+        for kind, app_layer in APP_LAYERS.items():
+            with self.subTest(kind):
+                name = "New" + kind
+                new = {**app_layer, "id": name, "name": name, "graphPath": [COMPOSITION, name]}
+                edits = [{"add": "node", "kind": kind, "node": new},
+                         {"add": "link", "link": link("TASK_INPUT", name, "link_" + name)}]
+                before = self.read()
+                self.update(*edits)
+                once = self.read()
+                self.assertIn(f"Bidirectional_Stroop.add_node({name})", added_lines(before, once))
+                self.update(*edits)
+                self.assertEqual(self.read(), once)
+        namespace = run_plain(self.path)
+        nodes = {type(n).__name__ for n in namespace["Bidirectional_Stroop"].nodes}
+        self.assertTrue(set(APP_LAYERS) <= nodes, set(APP_LAYERS) - nodes)
+
+    def test_a_second_link_between_linked_layers_is_refused_by_psyneulink(self):
+        # TASK_INPUT already projects to TASK. The new link isn't skipped (the diagram would show
+        # a link the file hasn't got): PsyNeuLink refuses it, and that's the error shown.
+        with self.assertRaises(Exception) as raised:
+            self.update({"add": "link", "link": link("TASK_INPUT", "TASK", "another")})
+        self.assertIn("identical Projection", str(raised.exception))
+        self.assertEqual(self.read(), self.source)
+
+    def test_reopening_the_file_and_adding_again(self):
+        self.update({"add": "node", "kind": "TransferMechanism", "node": layer("First")})
         once = self.read()
-        self.update(*edits)
-        self.assertEqual(self.read(), once)
+        reopened = psnl_api.APIHandler()
+        reopened.loadScript(self.path)
+        reopened.updateModel({"__edits": [{"add": "node", "kind": "TransferMechanism", "node": layer("Second")},
+                                          {"add": "link", "link": link("First", "Second", "link1")}]})
+        added = added_lines(once, self.read())
+        self.assertIn("Bidirectional_Stroop.add_node(Second)", added)
+        self.assertTrue(any("sender = First, receiver = Second" in line for line in added), added)
 
     def test_a_value_set_on_a_layer_already_written_goes_into_its_line(self):
         self.update({"add": "node", "kind": "TransferMechanism", "node": layer("Extra")})
@@ -219,6 +253,48 @@ class StroopAdditionsTest(unittest.TestCase):
         self.api.saveModel(copy, {"__edits": [{"add": "node", "kind": "TransferMechanism", "node": layer("Extra")}]})
         self.assertIn("Bidirectional_Stroop.add_node(Extra)", added_lines(self.source, self.read(copy)))
         self.assertEqual(self.read(), self.source)
+
+
+class LayerSetInABlockTest(unittest.TestCase):
+    """A layer set in two places, once depending on an option: which one a new line would refer
+    to isn't clear, so nothing is written (the app then offers to regenerate the script)."""
+
+    SCRIPT = textwrap.dedent("""\
+        import psyneulink as pnl
+
+        USE_RECURRENT = False   # an option of the model
+
+        a = pnl.TransferMechanism(name='a')
+        b = pnl.TransferMechanism(name='b')
+        if USE_RECURRENT:
+            b = pnl.RecurrentTransferMechanism(name='b')
+        comp = pnl.Composition(name='comp', pathways=[[a, b]])
+        """)
+
+    def setUp(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        self.path = os.path.join(folder, "model.py")
+        with open(self.path, "w") as f:
+            f.write(self.SCRIPT)
+        self.api = psnl_api.APIHandler()
+        self.api.loadScript(self.path)
+
+    def test_a_link_to_it_is_refused_and_the_file_left_alone(self):
+        with self.assertRaises(ScriptEditError) as raised:
+            self.api.updateModel({"__edits": [
+                {"add": "node", "kind": "TransferMechanism", "node": layer("c", parent="comp")},
+                {"add": "link", "link": link("b", "c", "link1")}]})
+        self.assertTrue(str(raised.exception).startswith(CANT_ADD_LINES), str(raised.exception))
+        with open(self.path) as f:
+            self.assertEqual(f.read(), self.SCRIPT)
+
+    def test_a_link_between_other_layers_is_fine(self):
+        self.api.updateModel({"__edits": [
+            {"add": "node", "kind": "TransferMechanism", "node": layer("c", parent="comp")},
+            {"add": "link", "link": link("a", "c", "link1")}]})
+        namespace = run_plain(self.path)
+        self.assertEqual({p.sender.owner.name for p in namespace["c"].path_afferents}, {"a"})
 
 
 class ScriptWithoutPnlTest(unittest.TestCase):

@@ -4,9 +4,15 @@ import ModelSingleton from "../../../../model/ModelSingleton";
 import { updateMechanismCount, setModelTree } from '../../../../redux/actions/general';
 
 export function onNodeDrop(monitor, node, engine) {
-  pnlStore.dispatch(updateMechanismCount());
-  const currentCount = pnlStore.getState().general.mechanismCount;
-  const name = `${node.type}${currentCount}`;
+  // A name no other component in the model has. The count starts again in each session, so a
+  // model opened from a file may already have a "TransferMechanism1", and two components can't
+  // share a name (the app tells them apart by it, and so does writing them into the script).
+  const used = new Set(Object.values(ModelSingleton.getInstance().serializeModel()).flat().map((n) => n.id));
+  let name;
+  do {
+    pnlStore.dispatch(updateMechanismCount());
+    name = `${node.type}${pnlStore.getState().general.mechanismCount}`;
+  } while (used.has(name));
   const height = 450;
   const width = 450;
   const nodeType = node.type;

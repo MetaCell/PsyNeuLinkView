@@ -64,7 +64,7 @@ class ValuesTest(unittest.TestCase):
         self.assertEqual(self.value("pnl.Logistic(gain=2.0)"), "pnl.Logistic(gain=2.0)")
         self.assertEqual(self.value("0.1"), "0.1")
         self.assertEqual(self.value("[[1.0, 0.0], [0.0, 1.0]]"), "[[1.0, 0.0], [0.0, 1.0]]")
-        self.assertEqual(self.value("SCALAR"), "SCALAR")      # a psyneulink name
+        self.assertEqual(self.value("SCALAR"), "pnl.SCALAR")  # a psyneulink name
         self.assertEqual(self.value("None"), "None")
 
     def test_numbers_and_booleans(self):

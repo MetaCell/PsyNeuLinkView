@@ -31,6 +31,9 @@ export const PNLParameters = 'Parameters';
 export const PNLWeights = 'Weights';
 // About the loaded file: {handwritten: boolean} (see psnl_api.loadScript).
 export const PNLScript = 'Script';
+// Starts the backend's message when layers and links added in the app can't be written into the
+// script as new lines (CANT_ADD_LINES in src/server/model/scriptEditor.py).
+export const CANT_ADD_LINES = "Can't add these to the script line by line:";
 
 export enum PNLClasses {
   COMPOSITION = 'Composition',

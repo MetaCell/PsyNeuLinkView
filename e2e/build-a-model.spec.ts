@@ -233,11 +233,9 @@ print("RESULT " + json.dumps([float(np.ravel(r)[0]) for r in comp.results]))
     expect(spot, 'no free space outside the composition on this screen').toBeDefined();
     const outside = await drop('TransferMechanism', spot!.x, spot!.y);
     await win.keyboard.press('Escape');
-    const saved = fs.readFileSync(script, 'utf8');
     script = await updateModel();
-    // The script was saved before: the new layers are added to it as new lines.
-    expect(fs.readFileSync(script, 'utf8').startsWith(saved.trimEnd())).toBe(true);
-    expect(fs.readFileSync(script, 'utf8')).toContain('# Added in PsyNeuLink Viewer');
+    // A script the app generated is regenerated with the additions, not added to line by line.
+    expect(fs.readFileSync(script, 'utf8')).not.toContain('# Added in PsyNeuLink Viewer');
     const added = plainPython(`
 import json, runpy, sys
 import psyneulink as pnl

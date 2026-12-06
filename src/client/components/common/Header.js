@@ -10,6 +10,7 @@ import { CustomBreadcrumbsWithMenu } from './Breadcrumbs';
 import { Button, Chip, List, ListItemButton, Typography } from '@mui/material';
 import ModelSingleton from '../../model/ModelSingleton';
 import { confirmRewriteScript } from './ConfirmRegenerateDialog';
+import { sendScriptRequest } from '../../model/scriptRequests';
 import { rpcMessages } from '../../../nodeConstants';
 
 const {
@@ -118,7 +119,7 @@ const Header = ({openRunModalDialog}) => {
     // Changed parameters and added layers and links: the backend writes just those into the
     // script (see getEdits).
     frontendModel.__edits = ModelSingleton.getEdits();
-    window.api.send("toRPC", {type: rpcMessages.UPDATE_PYTHON_MODEL, payload: frontendModel});
+    sendScriptRequest(rpcMessages.UPDATE_PYTHON_MODEL, frontendModel);
   }
 
   return (

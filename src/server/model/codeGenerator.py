@@ -234,8 +234,9 @@ class PythonNode:
 
         The panel holds source text ("0.1", "pnl.Logistic(gain=2)"), numbers and booleans, but
         also plain text that PsyNeuLink gave as a value, e.g. a matrix's "HollowMatrix". Written
-        as is, that text is an undefined name, so a bare name that isn't a Python keyword or a
-        psyneulink attribute is written as a string ('HollowMatrix')."""
+        as is, that text is an undefined name, so a bare name that isn't a Python keyword is
+        written as a string ('HollowMatrix'), or, if psyneulink has it, as psyneulink's
+        (pnl.SCALAR): a script the lines are added to may not import psyneulink's names."""
         try:
             if isinstance(param, bool):
                 return str(param)
@@ -243,9 +244,8 @@ class PythonNode:
                 return repr(param)
             if isinstance(param, str):
                 text = param.strip()
-                if text.isidentifier() and not keyword.iskeyword(text) and text not in ("True", "False", "None") \
-                        and not hasattr(pnl, text):
-                    return repr(text)
+                if text.isidentifier() and not keyword.iskeyword(text) and text not in ("True", "False", "None"):
+                    return "pnl." + text if hasattr(pnl, text) else repr(text)
                 return text
             return str(param)
         except Exception:

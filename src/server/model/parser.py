@@ -9,9 +9,10 @@ from io import StringIO
 from utils import PNLTypes, PNLConstants, extract_defaults, PNLCompositions
 from redbaron import RedBaron
 from model.scriptParameters import script_parameters, link_weights
-from model.scriptEditor import apply_parameter_edits, insert_lines, script_names, ScriptEditError
+from model.scriptEditor import apply_parameter_edits, insert_lines, script_names, ScriptEditError, \
+    CANT_ADD_LINES
 from model.modelGraph import ModelGraph
-from model.codeGenerator import CodeGenerator
+from model.codeGenerator import CodeGenerator, PythonNode
 import traceback
 
 pnls_utils = utils.PNLUtils()
@@ -469,22 +470,31 @@ class ModelParser:
         components = self.script_components()
         changes = [e for e in edits if "add" not in e]
         additions = [e for e in edits if "add" in e]
-        # An addition already in the model was written by an earlier Run whose results never made
-        # it back to the app (e.g. the run failed): it's in the script, so only its values may
-        # have changed since.
+        # An addition already in the script was written by an earlier Run whose results never
+        # made it back to the app (e.g. the run failed), so the app still has it as new: only its
+        # values may have changed since. (The app gives new layers names no other component has,
+        # and new links ids, which the projections written for them are named after.) Values are
+        # written the way the lines were, so writing them again changes nothing; empty ones were
+        # left out of the line (or given a required default), so they're left alone.
         new_nodes = []
         for addition in additions:
             node = addition.get("node") if addition["add"] == "node" else None
             if node is not None and str(node.get("name")) in components:
+                values = {param: PythonNode.extract_param(None, value)
+                          for param, value in node.get("class_inputs", {}).items()
+                          if param not in ("pnlClass", "Loggables")}
                 changes += [{"node": str(node["name"]), "param": param, "value": value}
-                            for param, value in node.get("class_inputs", {}).items()
-                            if param not in ("pnlClass", "Loggables")]
+                            for param, value in values.items() if value != ""]
             elif node is not None:
                 new_nodes.append(addition)
-        new_links = [a for a in additions if a["add"] == "link" and not self.linked(a["link"])]
+        new_links = [a for a in additions if a["add"] == "link" and not self.link_written(a["link"])]
         source = apply_parameter_edits(old_fst.dumps(), changes, components, self.localvars)
         if new_nodes or new_links:
-            source = self.add_to_script(source, new_nodes, new_links)
+            try:
+                source = self.add_to_script(source, new_nodes, new_links)
+            except ScriptEditError as e:
+                # The app then offers to regenerate the script instead (see Layout.js).
+                raise ScriptEditError(f"{CANT_ADD_LINES} {e}") from e
         try:
             self.reset_env()
             self.fst = RedBaron(source)
@@ -492,12 +502,15 @@ class ModelParser:
             for addition in new_nodes:
                 name = str(addition["node"]["name"])
                 if name not in self.script_components():
-                    raise ScriptEditError(f"'{name}' isn't in the model after adding it")
+                    raise ScriptEditError(f"{CANT_ADD_LINES} '{name}' isn't in the model after adding it")
             for addition in new_links:
-                if not self.linked(addition["link"]):
+                if not self.link_written(addition["link"]):
                     link = addition["link"]
-                    raise ScriptEditError(f"The link from '{link['source']}' to '{link['target']}' "
-                                          "isn't in the model after adding it")
+                    raise ScriptEditError(f"{CANT_ADD_LINES} the link from '{link['source']}' to "
+                                          f"'{link['target']}' isn't in the model after adding it")
+        except ScriptEditError:
+            self.restore_model(old_fst)
+            raise
         except Exception as e:
             self.restore_model(old_fst)
             raise Exception(f"The model doesn't build with these changes: {e}") from e
@@ -518,15 +531,13 @@ class ModelParser:
                 return name
         return None
 
-    def linked(self, link):
-        """Whether the model already has a link like the app's link (from its source layer to its
-        target layer)."""
-        components = self.script_components()
-        sender, receiver = components.get(str(link.get("source"))), components.get(str(link.get("target")))
-        if sender is None or receiver is None:
-            return False
-        return any(getattr(getattr(p, "sender", None), "owner", None) is sender
-                   for p in getattr(receiver, "path_afferents", []))
+    def link_written(self, link):
+        """Whether the script has the projection written for the app's link: named after the
+        link, from its source layer to its target layer."""
+        projection = self.script_components().get(str(link.get("name", link.get("id"))))
+        return (projection is not None
+                and str(getattr(getattr(getattr(projection, "sender", None), "owner", None), "name", None)) == str(link.get("source"))
+                and str(getattr(getattr(getattr(projection, "receiver", None), "owner", None), "name", None)) == str(link.get("target")))
 
     def add_to_script(self, source, new_nodes, new_links):
         """source with lines that create the new components and links, generated the same way
