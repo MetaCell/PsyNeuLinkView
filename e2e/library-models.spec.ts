@@ -21,6 +21,7 @@ import path from 'path';
 const APP = process.env.PSNLV_APP || '';
 const PUBLISHED = path.join(__dirname, '..', 'test_models', 'published');
 
+// label: the field in the properties panel; param: the argument the change goes into.
 type Value = { layer: string, label: string, param: string, value: string };
 type Model = {
   file: string,
@@ -83,9 +84,10 @@ const MODELS: Model[] = [
     links: 8,
     shown: [{ layer: 'DECISION LAYER', label: 'Hetero', param: 'hetero', value: '-1.0' },
             { layer: 'DECISION LAYER', label: 'Time_step_size', param: 'time_step_size', value: '0.02' }],
-    // An LCAMechanism's panel has no Integration_rate. (Auto: see the log, it's also self_excitation.)
+    // An LCAMechanism's panel has no Integration_rate.
     change: { layer: 'DECISION LAYER', label: 'Competition', param: 'competition', value: '2.0' },
-    update: { layer: 'RESPONSE LAYER', label: 'Competition', param: 'competition', value: '0.5' },
+    // Auto is also self_excitation, which the script sets: the change goes into that argument.
+    update: { layer: 'RESPONSE LAYER', label: 'Auto', param: 'self_excitation', value: '3.0' },
     linkWith: 'DECISION LAYER',
     dragOut: 'RESPONSE LAYER',
     cantRewrite: 'the LC\'s ObjectiveMechanism, built inline',

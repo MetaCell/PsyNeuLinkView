@@ -76,10 +76,12 @@ def _creating_call(tree, variables, class_name):
     return matching[-1] if matching else None
 
 
-def _edit_call(text, call, param, source):
+def _edit_call(text, call, param, source, names=None):
     """One splice (start, end, replacement) that sets, adds or, with source None, removes the
-    keyword argument param of call. None if there is nothing to do."""
-    keyword = next((k for k in call.keywords if k.arg == param), None)
+    keyword argument param of call. None if there is nothing to do. names: every name of the
+    parameter (see same_parameter); an argument under any of them is the one edited."""
+    names = names or {param}
+    keyword = next((k for k in call.keywords if k.arg in names), None)
     if keyword is not None and source is not None:
         return (text.start(keyword.value), text.end(keyword.value), source.encode("utf-8"))
 
@@ -118,6 +120,19 @@ def _edit_call(text, call, param, source):
     return (last_end, last_end, b", " + addition)
 
 
+def same_parameter(component, param):
+    """Every name PsyNeuLink gives the parameter param of component: some have aliases, e.g. an
+    LCAMechanism's auto is also self_excitation, and its integration_rate is also leak. The app
+    shows each name as a field of its own, so a script may set one and the app change another;
+    writing both makes PsyNeuLink refuse ("Both self_excitation and auto are specified")."""
+    try:
+        parameter = getattr(component.parameters, param)
+    except Exception:
+        return {param}
+    source = getattr(parameter, "source", None) or parameter
+    return {param, source.name, *(getattr(source, "aliases", None) or [])}
+
+
 def apply_parameter_edits(source, edits, components, namespace):
     """Returns source with edits written in.
 
@@ -140,7 +155,7 @@ def apply_parameter_edits(source, edits, components, namespace):
         if call is None:
             raise ScriptEditError(
                 f"Can't find where the script creates '{name}', so its {param} can't be changed there")
-        splice = _edit_call(text, call, param, to_source(param, edit["value"]))
+        splice = _edit_call(text, call, param, to_source(param, edit["value"]), same_parameter(component, param))
         if splice is not None:
             start, end, replacement = splice
             source = (text.data[:start] + replacement + text.data[end:]).decode("utf-8")

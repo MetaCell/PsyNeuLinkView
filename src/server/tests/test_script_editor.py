@@ -111,5 +111,37 @@ class ScriptEditorTest(unittest.TestCase):
         self.assertEqual(len(after.splitlines()), len(self.source.splitlines()))
 
 
+class AliasesTest(unittest.TestCase):
+    """Parameters PsyNeuLink knows under two names (an LCAMechanism's auto is also self_excitation,
+    its integration_rate also leak). The app shows each as a field of its own."""
+    SOURCE = (
+        "import psyneulink as pnl\n"
+        "layer = pnl.LCAMechanism(\n"
+        "    input_shapes=2,\n"
+        "    self_excitation=2.0,   # as Nieuwenhuis et al. (2005) set it\n"
+        "    leak=0.5,\n"
+        "    name='layer')\n")
+
+    def edit(self, param, value):
+        namespace, components = load(self.SOURCE)
+        return apply_parameter_edits(self.SOURCE, [{"node": "layer", "param": param, "value": value}],
+                                     components, namespace)
+
+    def test_a_change_goes_into_the_name_the_script_uses(self):
+        # Writing auto=3.0 next to self_excitation=2.0 made PsyNeuLink refuse the script.
+        after = self.edit("auto", "3.0")
+        self.assertEqual(changed_lines(self.SOURCE, after),
+                         ["-    self_excitation=2.0,   # as Nieuwenhuis et al. (2005) set it",
+                          "+    self_excitation=3.0,   # as Nieuwenhuis et al. (2005) set it"])
+        namespace, _ = load(after)
+        self.assertAlmostEqual(float(np.ravel(namespace["layer"].defaults.auto)[0]), 3.0)
+
+    def test_the_other_way_round(self):
+        after = self.edit("integration_rate", "0.25")
+        self.assertEqual(changed_lines(self.SOURCE, after), ["-    leak=0.5,", "+    leak=0.25,"])
+        namespace, _ = load(after)
+        self.assertAlmostEqual(float(np.ravel(namespace["layer"].defaults.integration_rate)[0]), 0.25)
+
+
 if __name__ == "__main__":
     unittest.main()
