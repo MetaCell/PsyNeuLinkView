@@ -149,6 +149,10 @@ class StroopAdditionsTest(unittest.TestCase):
         # The script's own variables, not ones made from the layers' names.
         self.assertIn("Bidirectional_Stroop.add_node(Extra)", added)
         self.assertTrue(any("sender = task_input_layer, receiver = Extra" in line for line in added), added)
+        # Links are named after the layers they connect, not after the app's ids for them.
+        self.assertTrue(any(line.startswith("TASK_INPUT_to_Extra = pnl.MappingProjection(")
+                            and "name = 'TASK_INPUT to Extra'" in line for line in added), added)
+        self.assertFalse(any("link1" in line or "link2" in line for line in added), added)
         self.assertTrue(any("sender = Extra, receiver = task_layer" in line for line in added), added)
         namespace = run_plain(self.path)
         composition = namespace["Bidirectional_Stroop"]

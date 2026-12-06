@@ -217,13 +217,24 @@ test.describe.serial('Moving around the canvas', () => {
     }
   });
 
-  test('opening a composition and coming back keeps the view', async () => {
+  test('an opened composition is fitted in its window; coming back keeps the view', async () => {
     const level = await zoom();
     const before = await box('TASK');
     await win.locator('.node[data-nodeid] .MuiChip-root img').first().click();
     await expect(win.getByText('Return to parent')).toBeVisible();
-    // No zoom controls over an open composition.
-    await expect(zoomLabel()).toHaveCount(0);
+    // Its layers are zoomed out to fit, the top ones in view, and the zoom controls work there.
+    const dialog = (await win.locator('.MuiDialog-container .canvas-widget').first().boundingBox())!;
+    await expect.poll(zoom).toBeLessThan(100);
+    for (const layer of ['TASK_INPUT', 'TASK']) {
+      const b = (await win.locator(`.MuiDialog-container .node[data-nodeid="${layer}"]`).boundingBox())!;
+      expect(b.x, layer).toBeGreaterThanOrEqual(dialog.x);
+      expect(b.x + b.width, layer).toBeLessThanOrEqual(dialog.x + dialog.width + 1);
+      expect(b.y, layer).toBeGreaterThanOrEqual(dialog.y);
+      expect(b.y + b.height, layer).toBeLessThanOrEqual(dialog.y + dialog.height + 1);
+    }
+    const inDialog = await zoom();
+    await win.getByRole('button', { name: /^Zoom in/ }).click();
+    await expect.poll(zoom).toBeGreaterThan(inDialog);
     await win.getByText('Return to parent').click();
     await expect.poll(zoom).toBe(level);
     const after = await box('TASK');

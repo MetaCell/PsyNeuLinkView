@@ -149,7 +149,12 @@ class MainEdit extends React.Component {
     this.engine = engine;
     installCanvasNavigation(engine);
     setActiveEngine(engine);
-    if (isDetachedMode(this)) return;
+    if (isDetachedMode(this)) {
+      // An opened composition: fit its layers in the dialog (they keep the positions they have
+      // in the whole model, so they'd mostly be off to the right and below).
+      this.fitWhenDrawn(engine, null, 0);
+      return;
+    }
     // The diagram library makes a new engine (at 100%, unmoved) whenever the canvas is drawn
     // again, e.g. after closing a composition: keep the view the user had of this model, and fit
     // a newly opened model to the window.
@@ -175,7 +180,7 @@ class MainEdit extends React.Component {
     if (this.engine !== engine || attempt > 30) return;
     if (fitToWindow(engine, { minZoom: MIN_ZOOM_ON_OPEN })) {
       const model = engine.getModel();
-      this.view = { key, zoom: model.getZoomLevel(), x: model.getOffsetX(), y: model.getOffsetY() };
+      if (key !== null) this.view = { key, zoom: model.getZoomLevel(), x: model.getOffsetX(), y: model.getOffsetY() };
     } else {
       window.requestAnimationFrame(() => this.fitWhenDrawn(engine, key, attempt + 1));
     }
@@ -236,6 +241,8 @@ class MainEdit extends React.Component {
               <Typography>
                 {this.props.compositionOpened.getOption('name')}
               </Typography>
+              {/* Inside the dialog, which would cover them otherwise. */}
+              <ZoomControls />
               <MetaDiagram
                 ref={this.modelHandler.getMetaRef()}
                 metaCallback={this.metaCallback}
@@ -319,8 +326,6 @@ class MainEdit extends React.Component {
           />
         )}
         <Sidebar />
-        {/* Not over an open composition: its dialog covers them, and panning or zooming there
-            also resizes the composition (handlePostUpdates). */}
         {this.props.compositionOpened === undefined && <ZoomControls />}
         <LinkWeightsHover />
       </div>

@@ -672,13 +672,23 @@ class ModelParser:
                 return name
         return None
 
+    @staticmethod
+    def link_name(link):
+        """The name the projection written for a link added in the app gets: "TASK to Extra"."""
+        return f"{link.get('source')} to {link.get('target')}"
+
     def link_written(self, link):
-        """Whether the script has the projection written for the app's link: named after the
-        link, from its source layer to its target layer."""
-        projection = self.script_components().get(str(link.get("name", link.get("id"))))
-        return (projection is not None
-                and str(getattr(getattr(getattr(projection, "sender", None), "owner", None), "name", None)) == str(link.get("source"))
-                and str(getattr(getattr(getattr(projection, "receiver", None), "owner", None), "name", None)) == str(link.get("target")))
+        """Whether the script has the projection written for the app's link: named after it
+        (link_name, or the app's id for the link, as earlier versions named it), from its source
+        layer to its target layer."""
+        components = self.script_components()
+        for name in (self.link_name(link), link.get("name"), link.get("id")):
+            projection = components.get(str(name)) if name else None
+            if (projection is not None
+                    and str(getattr(getattr(getattr(projection, "sender", None), "owner", None), "name", None)) == str(link.get("source"))
+                    and str(getattr(getattr(getattr(projection, "receiver", None), "owner", None), "name", None)) == str(link.get("target"))):
+                return True
+        return False
 
     def add_to_script(self, source, new_nodes, new_links):
         """source with lines that create the new components and links, placed after the model
@@ -727,9 +737,9 @@ class ModelParser:
                     generated.setdefault(kind, []).append(
                         {"id": end, "name": end, "graphPath": ([parent] if parent else []) + [end],
                          "class_inputs": {"pnlClass": kind}, "ports": []})
-            generated[PNLTypes.PROJECTIONS.value].append(link)
+            generated[PNLTypes.PROJECTIONS.value].append({**link, "name": self.link_name(link)})
         lines = CodeGenerator(generated, variables=variables, reserved=script_names(source),
-                              only=new_names | {str(a["link"].get("name", a["link"].get("id"))) for a in new_links}).get_lines()
+                              only=new_names | {self.link_name(a["link"]) for a in new_links}).get_lines()
         # The lines say pnl.TransferMechanism(...): import psyneulink as pnl, unless the script did.
         if self.localvars.get("pnl") is not pnl:
             if "pnl" in script_names(source):
