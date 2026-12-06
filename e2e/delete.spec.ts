@@ -50,14 +50,32 @@ test.describe.serial('Deleting layers and links', () => {
       els.map((e, i) => [i, e.getBoundingClientRect().x] as [number, number]).filter(([, x]) => x < 45).map(([i]) => i));
     await buttons.nth(column[0]).click();
   };
-  // Clicks the middle of a link, where no layer covers it.
+  // Clicks a link where it's on screen and no layer (or panel) covers it: on a small screen
+  // (CI's) its middle can be out of view.
   const clickLink = async (from: string, to: string) => {
+    await win.getByRole('button', { name: 'Fit to window' }).click();
+    // Measured once the canvas is drawn at the new zoom (on a small screen fitting changes it).
+    const where = () => link(from, to).evaluate((el: any) => JSON.stringify(el.getBoundingClientRect()));
+    let before = '';
+    await expect.poll(async () => { const now = await where(); const same = now === before; before = now; return same; }).toBe(true);
     const point = await link(from, to).evaluate((el: any) => {
-      const p = el.getPointAtLength(el.getTotalLength() / 2);
+      const canvas = document.querySelector('.canvas-widget')!.getBoundingClientRect();
       const m = el.getScreenCTM();
-      return { x: p.x * m.a + p.y * m.c + m.e, y: p.x * m.b + p.y * m.d + m.f };
+      for (const t of [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8]) {
+        const p = el.getPointAtLength(el.getTotalLength() * t);
+        const x = p.x * m.a + p.y * m.c + m.e;
+        const y = p.x * m.b + p.y * m.d + m.f;
+        if (x < canvas.left || x > canvas.right || y < canvas.top || y > canvas.bottom) continue;
+        const under = document.elementsFromPoint(x, y);
+        const at = under.indexOf(el);
+        if (at >= 0 && !under.slice(0, at).some((e) => e.closest('.primary-node') || !e.closest('.canvas-widget, .react-draggable'))) {
+          return { x, y };
+        }
+      }
+      return null;
     });
-    await win.mouse.click(point.x, point.y);
+    expect(point, `no visible spot on the link ${from} → ${to}`).not.toBeNull();
+    await win.mouse.click(point!.x, point!.y);
   };
 
   test.beforeAll(async () => {
@@ -112,7 +130,9 @@ test.describe.serial('Deleting layers and links', () => {
   });
 
   test('a selected link is deleted, and only it', async () => {
-    await win.mouse.click(5, 300);                     // nothing selected
+    // The select tool (clicking a link selects it, and only it). Not a click on an "empty" spot:
+    // on a small screen (CI's) that can be the tool bar.
+    await selectTool();
     await clickLink('a', 'b');
     await win.keyboard.press('Delete');
     await expect(link('a', 'b')).toHaveCount(0);
