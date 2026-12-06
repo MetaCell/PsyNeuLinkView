@@ -366,7 +366,14 @@ class ModelParser:
 
     def execute_ast(self):
         for i in self.fst:
-            if i.find(["import", "from_import", "dotted_as_name", "name_as_name"]):
+            if i.type == "for":
+                # Loops are skipped (they're usually the experiment: for trial in range(...):
+                # comp.run(...)), except one over a part of a model object, which sets the model up
+                # (e.g. Nieuwenhuis et al. 2005 sets each layer's starting output values in
+                # "for output_port in decision_layer.output_ports:").
+                if self.loops_over_a_component(i):
+                    self.execute_node(i)
+            elif i.find(["import", "from_import", "dotted_as_name", "name_as_name"]):
                 self.execute_node(i)
             elif i.find("def"):
                 if i.find("name", self.psyneulink_calls):
@@ -399,6 +406,16 @@ class ModelParser:
             self.execute_node(gdict)
         else:
             self.globalvars["pnlv_graphics_spec"] = {}
+
+
+    def loops_over_a_component(self, loop):
+        """Whether a top-level for loop goes over part of a PsyNeuLink component the script made
+        (decision_layer.output_ports, comp.nodes), rather than over a range or a list of trials."""
+        target = loop.target
+        if target.type != "atomtrailers" or len(target.value) < 2 or target.value[0].type != "name":
+            return False
+        owner = self.localvars.get(target.value[0].value)
+        return isinstance(owner, pnl.core.components.component.Component)
 
 
     def getType(self, params):
@@ -852,6 +869,11 @@ class ModelParser:
                     start_parsing = True
                     if key_index is None or loggable_index is None:
                         raise Exception("Error: unable to parse loggable results for " + str(loggable) + " in " + str(results))
+            elif row and self.cleanup_loggable(row[0]) != '':
+                # Another execution context's entries: e.g. values set outside a run, which
+                # PsyNeuLink logs under 'None' (Nieuwenhuis et al. 2005 sets each layer's starting
+                # output values with logging on). Only the run's entries are plotted.
+                start_parsing = parent == self.cleanup_loggable(row[0])
             else:
                 key = None
                 value = None

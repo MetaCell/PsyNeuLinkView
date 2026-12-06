@@ -1,6 +1,6 @@
 """Opening published models from PsyNeuLink's model library (test_models/published, each the
 library's script cut down to the model): the app must get every layer and every link that
-PsyNeuLink builds.
+PsyNeuLink builds, and the model the viewer builds must run like the script run as plain Python.
 
 The Cohen & Huston (1994) Stroop model has its own tests (test_script_additions.py,
 test_script_rewrite.py, e2e/published-models.spec.ts).
@@ -9,12 +9,15 @@ Run with the app's Python (it needs psyneulink and redbaron), from the repositor
 
     python -m unittest discover -s src/server/tests
 """
+import contextlib
+import io
 import json
 import os
 import runpy
 import sys
 import unittest
 
+import numpy as np
 import psyneulink as pnl
 
 SERVER = os.path.join(os.path.dirname(__file__), "..")
@@ -31,7 +34,8 @@ MODELS = {
     "Cohen_Huston1994_HorseRace.py": 7,
     # Kalanthroff et al. (2018): output ports with custom functions, a link from a second port.
     "Kalanthroff2018_PCTC.py": 8,
-    # Nieuwenhuis et al. (2005): an LC control layer with its ObjectiveMechanism built inline.
+    # Nieuwenhuis et al. (2005): an LC control layer with its ObjectiveMechanism built inline, and
+    # loops over each layer's output ports that set their starting values.
     "Nieuwenhuis2005_AttentionalBlink.py": 5,
 }
 
@@ -48,7 +52,28 @@ def links_between_layers(composition):
     return links
 
 
+def one_trial(composition):
+    """Each output unit's value after one trial with every input layer at 1."""
+    composition._analyze_graph()
+    inputs = {n: [np.ones_like(np.asarray(n.defaults.variable, dtype=float))]
+              for n in composition.get_nodes_by_role(pnl.NodeRole.INPUT)}
+    composition.run(inputs=inputs)
+    return np.concatenate([np.ravel(np.asarray(v, dtype=float)) for v in composition.results[-1]])
+
+
 class PublishedModelsTest(unittest.TestCase):
+    def check_run(self, file):
+        """The model the viewer builds from the file (it runs only part of a script) runs like the
+        file run as plain Python."""
+        path = os.path.join(PUBLISHED, file)
+        pnl.clear_registry()
+        expected = one_trial(next(v for v in runpy.run_path(path).values() if isinstance(v, pnl.Composition)))
+        api = psnl_api.APIHandler()
+        with contextlib.redirect_stdout(io.StringIO()):
+            api.loadScript(path)
+        built = next(v for v in api.modelParser.localvars.values() if isinstance(v, pnl.Composition))
+        np.testing.assert_allclose(one_trial(built), expected, rtol=1e-9)
+
     def check(self, file, layers):
         path = os.path.join(PUBLISHED, file)
         # What PsyNeuLink builds from the script, run as plain Python.
@@ -76,14 +101,26 @@ class PublishedModelsTest(unittest.TestCase):
     def test_botvinick_2001(self):
         self.check("Botvinick2001_ConflictMonitoring.py", MODELS["Botvinick2001_ConflictMonitoring.py"])
 
+    def test_botvinick_2001_runs_like_plain_psyneulink(self):
+        self.check_run("Botvinick2001_ConflictMonitoring.py")
+
     def test_cohen_huston_1994_horse_race(self):
         self.check("Cohen_Huston1994_HorseRace.py", MODELS["Cohen_Huston1994_HorseRace.py"])
+
+    def test_cohen_huston_1994_horse_race_runs_like_plain_psyneulink(self):
+        self.check_run("Cohen_Huston1994_HorseRace.py")
 
     def test_kalanthroff_2018(self):
         self.check("Kalanthroff2018_PCTC.py", MODELS["Kalanthroff2018_PCTC.py"])
 
+    def test_kalanthroff_2018_runs_like_plain_psyneulink(self):
+        self.check_run("Kalanthroff2018_PCTC.py")
+
     def test_nieuwenhuis_2005(self):
         self.check("Nieuwenhuis2005_AttentionalBlink.py", MODELS["Nieuwenhuis2005_AttentionalBlink.py"])
+
+    def test_nieuwenhuis_2005_runs_like_plain_psyneulink(self):
+        self.check_run("Nieuwenhuis2005_AttentionalBlink.py")
 
 
 if __name__ == "__main__":

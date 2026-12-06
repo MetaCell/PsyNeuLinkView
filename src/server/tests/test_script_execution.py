@@ -1,0 +1,85 @@
+"""Which parts of a script the viewer runs when it opens it (ModelParser.execute_ast): the
+statements that build the model, not the experiment that runs or plots it. And reading a run's
+logs.
+
+Run with the app's Python (it needs psyneulink and redbaron), from the repository root:
+
+    python -m unittest discover -s src/server/tests
+"""
+import contextlib
+import io
+import os
+import shutil
+import sys
+import tempfile
+import textwrap
+import unittest
+
+import numpy as np
+import psyneulink as pnl
+
+SERVER = os.path.join(os.path.dirname(__file__), "..")
+sys.path.insert(0, SERVER)
+# Graphviz's dot, which loading a model uses, is installed next to the app's Python.
+os.environ["PATH"] = os.path.dirname(sys.executable) + os.pathsep + os.environ.get("PATH", "")
+import api.psnl_api as psnl_api  # noqa: E402
+
+
+class ScriptExecutionTest(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.folder)
+
+    def open(self, script):
+        path = os.path.join(self.folder, "model.py")
+        with open(path, "w") as f:
+            f.write(textwrap.dedent(script))
+        api = psnl_api.APIHandler()
+        with contextlib.redirect_stdout(io.StringIO()):
+            api.loadScript(path)
+        return api.modelParser.localvars
+
+    def test_a_loop_over_a_layers_ports_runs(self):
+        # As in Nieuwenhuis et al. (2005): each layer's starting output values.
+        variables = self.open("""\
+            import psyneulink as pnl
+            a = pnl.TransferMechanism(name='a', input_shapes=2)
+            for output_port in a.output_ports:
+                output_port.parameters.value.set(output_port.value * 0.0 + 0.5, override=True)
+            comp = pnl.Composition(name='comp', nodes=[a])
+            """)
+        np.testing.assert_allclose(np.ravel(variables["a"].output_ports[0].parameters.value.get()), [0.5, 0.5])
+
+    def test_the_experiment_loop_doesnt_run(self):
+        variables = self.open("""\
+            import psyneulink as pnl
+            a = pnl.TransferMechanism(name='a')
+            comp = pnl.Composition(name='comp', nodes=[a])
+            for trial in range(3):
+                comp.run(inputs={a: [[1.0]]})
+            for stimulus in [[1.0], [2.0]]:
+                comp.run(inputs={a: [stimulus]})
+            """)
+        self.assertEqual(len(variables["comp"].results), 0)
+
+
+class RunLogsTest(unittest.TestCase):
+    """Reading a layer's log after a run (ModelParser.parse_loggable_results), for the plots."""
+
+    def test_entries_logged_outside_the_run_are_left_out(self):
+        # A layer's RESULT log after one run of Nieuwenhuis et al. (2005), as PsyNeuLink writes it
+        # (Log.csv, read with csv.reader). The script sets the layer's starting output value with
+        # logging on, which PsyNeuLink logs under the context 'None'; that used to stop the run.
+        rows = [["'Execution Context'", " 'Data'"],
+                ["'Composition-0'", " 'Run'", " 'Trial'", " 'Pass'", " 'Time_step'", " 'RESULT'"],
+                ["", " '0'", " '0'", " '0'", " '4'", " '0.22670703103228126 0.22670703103228126'"],
+                ["'None'", " 'Index'", " 'RESULT'"],
+                ["", " '0'", " '0.0 0.0'"]]
+        parser = psnl_api.APIHandler().modelParser
+        series = parser.parse_loggable_results(rows, "RESULT", "Composition-0")
+        self.assertEqual([(e["x"], e["y"]) for e in series["info"]],
+                         [("0", "0.22670703103228126 0.22670703103228126")])
+
+
+if __name__ == "__main__":
+    unittest.main()
