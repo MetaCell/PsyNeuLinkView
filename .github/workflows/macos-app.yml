@@ -3,6 +3,9 @@ name: macOS app
 # Builds the one-click macOS app (#181) for Apple Silicon and for Intel, installs each from its
 # .dmg on a clean Mac of that kind the way a user would, and runs the end-to-end tests in e2e/
 # against the installed app: the smoke test and a published model (Cohen & Huston's Stroop).
+# The checks on the other library models (test_published_models.py, library-models.spec.ts) run
+# on Apple Silicon only: Intel runners are 2-3x slower and the job would pass its time limit.
+# They check the viewer's own logic, which is the same on both.
 # Releases get each .dmg attached only if its tests passed.
 on:
   pull_request:
@@ -20,9 +23,11 @@ jobs:
           - arch: arm64
             runner: macos-15          # Apple Silicon (macos-14 is retired)
             miniconda: MacOSX-arm64
+            skip_library_models: ''
           - arch: x64
             runner: macos-15-intel    # Intel
             miniconda: MacOSX-x86_64
+            skip_library_models: '1'   # too slow on Intel: see the top of this file
     name: build-and-test (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}     # a fresh VM for every run
     # Intel runners are slow: a full run took 58-60 min (the app build alone up to 25 min).
@@ -32,6 +37,7 @@ jobs:
     timeout-minutes: 90
     env:
       PSNLV_ARCH: ${{ matrix.arch }}
+      PSNLV_SKIP_LIBRARY_MODELS: ${{ matrix.skip_library_models }}
     steps:
     # An absolute build folder: upload-artifact rejects paths containing "..". (The `runner`
     # context isn't available in job-level env, so it's set here.)
@@ -59,8 +65,9 @@ jobs:
       run: package/macos/build_python_env.sh
 
     # Backend tests that need PsyNeuLink, with the Python that goes into the app.
+    # Intel took up to 19 min here (one runner was twice as slow as another).
     - name: Python unit tests (src/server/tests)
-      timeout-minutes: 20
+      timeout-minutes: 30
       run: '"$PSNLV_BUILD_DIR/$PSNLV_ARCH/python/bin/python3" -m unittest discover -s src/server/tests -v'
 
     - name: build app and dmg

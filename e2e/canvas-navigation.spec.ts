@@ -242,5 +242,35 @@ test.describe.serial('Moving around the canvas', () => {
     expect(after.y).toBeCloseTo(before.y, 0);
   });
 
+  test('a layer dropped from the sidebar lands centred under the pointer, at any zoom', async () => {
+    // It used to land a fixed 112 screen pixels up and to the left of the pointer, which at a small
+    // zoom could put it outside the composition it was dropped on.
+    await open(model, LAYERS.length);
+    const buttons = win.locator('.sidebar [role=button]');
+    const column = await buttons.evaluateAll((els) =>
+      els.map((e, i) => [i, e.getBoundingClientRect().x] as [number, number]).filter(([, x]) => x < 45).map(([i]) => i));
+    const canvas = win.locator('.canvas-widget').first();
+    const added: string[] = [];
+    for (const fit of [false, true]) {
+      if (fit) await win.getByRole('button', { name: 'Fit to window' }).click();
+      else await zoomLabel().click();                                   // 100%
+      const area = await visible();
+      const canvasBox = (await canvas.boundingBox())!;
+      const drop = { x: area.left + (area.right - area.left) * 0.6, y: area.top + (area.bottom - area.top) * 0.4 };
+      await buttons.nth(column[2]).click();                              // the layer types
+      await win.locator('[draggable=true]').filter({ has: win.locator('[data-node-type="TransferMechanism"]') })
+        .dragTo(canvas, { targetPosition: { x: drop.x - canvasBox.x, y: drop.y - canvasBox.y } });
+      await win.keyboard.press('Escape');
+      const layers = win.locator('.node[data-nodeid]:has(.primary-node)');
+      await expect(layers).toHaveCount(LAYERS.length + added.length + 1);
+      const name = (await layers.evaluateAll((els) => els.map((e) => e.getAttribute('data-nodeid')!)))
+        .find((n) => !LAYERS.includes(n) && !added.includes(n))!;
+      added.push(name);
+      const layer = await box(name);
+      expect(Math.abs(layer.x + layer.width / 2 - drop.x), `zoom ${await zoom()}%`).toBeLessThan(3);
+      expect(Math.abs(layer.y + layer.height / 2 - drop.y), `zoom ${await zoom()}%`).toBeLessThan(3);
+    }
+  });
+
 
 });

@@ -34,6 +34,9 @@ export const PNLScript = 'Script';
 // Starts the backend's message when layers and links added in the app can't be written into the
 // script as new lines (CANT_ADD_LINES in src/server/model/scriptEditor.py).
 export const CANT_ADD_LINES = "Can't add these to the script line by line:";
+// Starts the error when PsyNeuLink can't rewrite the script for a change, followed by JSON:
+// {reason, instead} (CANT_REWRITE in src/server/model/scriptEditor.py; shown by ErrorDialog.js).
+export const CANT_REWRITE = "Can't save this change to your script:";
 
 export enum PNLClasses {
   COMPOSITION = 'Composition',

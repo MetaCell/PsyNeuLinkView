@@ -9,7 +9,7 @@ from io import StringIO
 from utils import PNLTypes, PNLConstants, extract_defaults, PNLCompositions
 from redbaron import RedBaron
 from model.scriptParameters import script_parameters, link_weights
-from model.scriptEditor import apply_parameter_edits, insert_lines, script_names, ScriptEditError, \
+from model.scriptEditor import apply_parameter_edits, insert_lines, script_names, ScriptEditError, CANT_REWRITE, \
     CANT_ADD_LINES
 from model.modelGraph import ModelGraph
 from model.codeGenerator import CodeGenerator, PythonNode, VariableNames
@@ -200,6 +200,24 @@ class ModelParser:
         except Exception as e:
             print("Error parsing node ", e)
             print(traceback.format_exc())
+        self.add_unassigned_nodes()
+
+    def add_unassigned_nodes(self):
+        """Registers the layers of each composition that the script didn't assign to a variable,
+        so the app draws them too: layers built inline, in pathways=[pnl.TransferMechanism(...)]
+        or as an argument (Nieuwenhuis et al. 2005's LC gets its ObjectiveMechanism as
+        objective_mechanism=pnl.ObjectiveMechanism(...)). The app types each layer from its
+        summary; without one, it left the layer and its links out."""
+        mechanisms = self.model_nodes[PNLTypes.MECHANISMS.value]
+        for composition in list(self.model_nodes[PNLTypes.COMPOSITIONS.value].values()):
+            for node in composition.nodes:
+                if str(node.name) in mechanisms or node.componentType not in self.psyneulink_mechanism_classes:
+                    continue
+                try:
+                    self.add_to_type(node)
+                    self.add_to_summary(node)
+                except Exception as e:
+                    pnls_utils.logError(f"Could not read {node.name}: {e}")
 
 
     def compute_model_tree(self):
@@ -292,7 +310,8 @@ class ModelParser:
         for (idx, comp_string) in enumerate(self.graphviz_graph[PNLTypes.COMPOSITIONS.value]):
             composition = json.loads(comp_string)
             composition['bb'] = self.shift_coordinates(composition['bb'], spacing, dy)
-            for (cidx, child) in enumerate(composition['objects']):
+            # Graphviz leaves out 'objects' for an empty composition.
+            for (cidx, child) in enumerate(composition.get('objects', [])):
                 # if it's a nested composition has a bounding box
                 if 'bb' in child:
                     composition['objects'][cidx]['bb'] = self.shift_coordinates(child['bb'], spacing, dy)
@@ -370,7 +389,24 @@ class ModelParser:
 
     def execute_ast(self):
         for i in self.fst:
-            if i.find(["import", "from_import", "dotted_as_name", "name_as_name"]):
+            if i.type == "for":
+                # Loops are skipped (they're usually the experiment: for trial in range(...):
+                # comp.run(...)), except one over a part of a model object, which sets the model up
+                # (e.g. Nieuwenhuis et al. 2005 sets each layer's starting output values in
+                # "for output_port in decision_layer.output_ports:").
+                if self.loops_over_a_component(i):
+                    self.execute_node(i)
+            elif i.type == "ifelseblock":
+                # Skipped too (if args.plot: ...), except one that only sets values, which picks
+                # the model's settings (Gilzenrat et al. 2002: if high_C: C = 0.95 ... else: ...).
+                # If its condition can't be worked out (e.g. it reads command-line options the
+                # viewer doesn't have), it's skipped as before.
+                if self.only_sets_values(i):
+                    try:
+                        self.execute_node(i)
+                    except Exception as e:
+                        pnls_utils.logInfo(f"Skipping {i.dumps().splitlines()[0]} ({e})")
+            elif i.find(["import", "from_import", "dotted_as_name", "name_as_name"]):
                 self.execute_node(i)
             elif i.find("def"):
                 if i.find("name", self.psyneulink_calls):
@@ -403,6 +439,25 @@ class ModelParser:
             self.execute_node(gdict)
         else:
             self.globalvars["pnlv_graphics_spec"] = {}
+
+
+    def only_sets_values(self, block):
+        """Whether every branch of a top-level if/elif/else only assigns values, with no call
+        anywhere (in the condition either), so running it can't run or plot anything."""
+        if block.find("call") is not None:
+            return False
+        return all(statement.type in ("assignment", "comment", "endl", "pass")
+                   for branch in block.value for statement in branch.value)
+
+
+    def loops_over_a_component(self, loop):
+        """Whether a top-level for loop goes over part of a PsyNeuLink component the script made
+        (decision_layer.output_ports, comp.nodes), rather than over a range or a list of trials."""
+        target = loop.target
+        if target.type != "atomtrailers" or len(target.value) < 2 or target.value[0].type != "name":
+            return False
+        owner = self.localvars.get(target.value[0].value)
+        return isinstance(owner, pnl.core.components.component.Component)
 
 
     def getType(self, params):
@@ -539,6 +594,13 @@ class ModelParser:
         source, which builds the same model (checked); otherwise nothing changes and
         ScriptEditError says why."""
         old_fst = self.fst
+        # What the user could add to the script instead, if PsyNeuLink can't rewrite it (from the
+        # script's own variables, before the model is rebuilt).
+        instead = self.lines_for(edits)
+
+        def cant_rewrite(reason):
+            return ScriptEditError(CANT_REWRITE + " " + json.dumps({"reason": reason, "instead": instead}))
+
         try:
             changes = [e for e in edits if "param" in e]
             source = apply_parameter_edits(old_fst.dumps(), changes, self.script_components(), self.localvars)
@@ -582,15 +644,13 @@ class ModelParser:
                 # PsyNeuLink's exporter doesn't cover every model: for some, the script it writes
                 # doesn't build (e.g. a Stability output port, a custom function on an output port,
                 # an ObjectiveMechanism built inline), even with nothing changed.
-                raise ScriptEditError(f"PsyNeuLink can't write this model back as a script: the script it "
-                                      f"writes doesn't build ({e}). Your file wasn't changed.") from e
+                raise cant_rewrite(f"The script PsyNeuLink writes for this model doesn't build: {e}") from e
             problem = differences(expected, describe(self.all_compositions(), self.standalone_mechanisms())) or \
                 results_differ(expected_results, trial_results(top_level(self.all_compositions()), inputs))
             # The checks ran the new model: build it again, so runs start fresh.
             self.reload_model()
             if problem:
-                raise ScriptEditError(f"PsyNeuLink can't write this model back as a script: {problem}. "
-                                      "Your file wasn't changed.")
+                raise cant_rewrite(f"The script PsyNeuLink writes for this model isn't the same model: {problem}")
         except ScriptEditError:
             self.restore_model(old_fst)
             raise
@@ -640,6 +700,46 @@ class ModelParser:
                 if str(node.name) == name:
                     return node
         return self.script_components().get(name)
+
+    def lines_for(self, edits):
+        """Lines that make the structural changes in edits (layers moved or removed, links
+        removed), using the script's variables, for the user to add to the script themselves when
+        PsyNeuLink can't rewrite it: e.g. Bidirectional_Stroop.remove_node(task_input_layer). A
+        change whose components the script doesn't store in variables gets no line."""
+        variables = self.script_variables()
+        lines = []
+        for edit in edits:
+            if edit.get("move") == "node":
+                layer = variables.get(str(edit["node"]["name"]))
+                old = variables.get(str(edit["from"])) if edit.get("from") else None
+                new = variables.get(str(edit["to"])) if edit.get("to") else None
+                if layer and old:
+                    lines.append(f"{old}.remove_node({layer})")
+                if layer and new:
+                    lines.append(f"{new}.add_node({layer})")
+            elif edit.get("remove") == "node":
+                name = str(edit["node"]["name"])
+                layer = variables.get(name)
+                composition = variables.get(self.composition_of(self.component_named(name)) or "")
+                if layer and composition:
+                    lines.append(f"{composition}.remove_node({layer})")
+            elif edit.get("remove") == "link":
+                sender = self.component_named(str(edit["link"].get("source")))
+                receiver = self.component_named(str(edit["link"].get("target")))
+                for composition in self.all_compositions():
+                    for projection in composition.projections:
+                        if getattr(projection.sender, "owner", None) is sender and \
+                                getattr(projection.receiver, "owner", None) is receiver:
+                            link = variables.get(str(projection.name))
+                            owner = variables.get(str(composition.name))
+                            source, target = variables.get(str(sender.name)), variables.get(str(receiver.name))
+                            if owner and link:
+                                lines.append(f"{owner}.remove_projection({link})")
+                            elif owner and source and target:
+                                # Made by a pathway, so not in a variable of its own.
+                                lines.append(f"{owner}.remove_projection(next(p for p in {owner}.projections "
+                                             f"if p.sender.owner is {source} and p.receiver.owner is {target}))")
+        return lines
 
     def move_node(self, edit):
         """Takes a layer out of the composition it was in ("from") and puts it in "to" (either may
@@ -856,6 +956,11 @@ class ModelParser:
                     start_parsing = True
                     if key_index is None or loggable_index is None:
                         raise Exception("Error: unable to parse loggable results for " + str(loggable) + " in " + str(results))
+            elif row and self.cleanup_loggable(row[0]) != '':
+                # Another execution context's entries: e.g. values set outside a run, which
+                # PsyNeuLink logs under 'None' (Nieuwenhuis et al. 2005 sets each layer's starting
+                # output values with logging on). Only the run's entries are plotted.
+                start_parsing = parent == self.cleanup_loggable(row[0])
             else:
                 key = None
                 value = None
