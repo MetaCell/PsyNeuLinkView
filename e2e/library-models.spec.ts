@@ -10,6 +10,10 @@
  * results come from the app's bundled Python running the file directly.
  *
  *   PSNLV_APP="/path/to/PsyNeuLink Viewer.app" yarn test:e2e library-models
+ *
+ * CI runs it on Apple Silicon only (PSNLV_SKIP_LIBRARY_MODELS is set on Intel, whose runners are
+ * too slow for it; see .github/workflows/macos-app.yml). It checks the viewer's own logic, which
+ * is the same on both.
  */
 import { test, expect, _electron, ElectronApplication, Page } from '@playwright/test';
 import { execFileSync } from 'child_process';
@@ -166,6 +170,8 @@ const assigns = (v: Value) => new RegExp(`\\b${v.param}\\s*=\\s*${v.value.replac
 let app: ElectronApplication;
 let win: Page;
 let work: string;
+
+test.skip(!!process.env.PSNLV_SKIP_LIBRARY_MODELS, 'Library models run on Apple Silicon only in CI');
 
 test.beforeAll(async () => {
   test.skip(!APP, 'Set PSNLV_APP to the packaged app (see e2e/README.md)');

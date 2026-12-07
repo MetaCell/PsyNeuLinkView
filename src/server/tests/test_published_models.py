@@ -8,6 +8,10 @@ test_script_rewrite.py, e2e/published-models.spec.ts).
 Run with the app's Python (it needs psyneulink and redbaron), from the repository root:
 
     python -m unittest discover -s src/server/tests
+
+CI runs these on Apple Silicon only (PSNLV_SKIP_LIBRARY_MODELS is set on Intel, whose runners are
+too slow for them; see .github/workflows/macos-app.yml). They check the viewer's own logic, which
+is the same on both.
 """
 import contextlib
 import io
@@ -65,6 +69,7 @@ def one_trial(composition):
     return np.concatenate([np.ravel(np.asarray(v, dtype=float)) for v in composition.results[-1]])
 
 
+@unittest.skipIf(os.environ.get("PSNLV_SKIP_LIBRARY_MODELS"), "library models run on Apple Silicon only in CI")
 class PublishedModelsTest(unittest.TestCase):
     def check_run(self, file, seed=None):
         """The model the viewer builds from the file (it runs only part of a script) runs like the
