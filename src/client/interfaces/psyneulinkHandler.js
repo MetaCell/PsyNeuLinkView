@@ -212,17 +212,23 @@ const psyneulinkHandlerFactory = (function(){
                 const serverScript = resolve(__dirname, "../../server/rpc_server.py");
                 // New server on the same port: talk to it over a fresh gRPC connection.
                 grpcClient.reset();
+                // The backend stops by itself if the app is force-quit or crashes (exit_with_app.py).
+                const exitWithApp = { PSNLV_EXIT_WITH_APP: "1" };
                 if (this.usesBundledPython()) {
                     // No shell, so paths with spaces work.
                     this.serverProc = spawn(this.bundledPython, ["-u", serverScript], {
-                        env: bundledPython.getBundledPythonEnv(),
+                        env: { ...bundledPython.getBundledPythonEnv(), ...exitWithApp },
                         detached: true,
                         stdio: ["pipe", "pipe", "pipe"],
                     });
                 } else {
                     // Quoted: the app lives in "/Applications/PsyNeuLink Viewer.app".
                     const pythonServer = "python " + quote(serverScript);
-                    this.serverProc = spawnCommand(pythonServer, [], { condaEnv: this.condaEnv, isWin: os.platform() === "win32" });
+                    this.serverProc = spawnCommand(pythonServer, [], {
+                        condaEnv: this.condaEnv,
+                        isWin: os.platform() === "win32",
+                        env: { ...process.env, ...exitWithApp },
+                    });
                 }
                 let serverExited = false;
                 let serverStarted = false;

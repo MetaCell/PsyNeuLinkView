@@ -53,10 +53,11 @@ const executeSyncCommand = (command) => {
 }
 
 const spawnCommand = (command, args, options) => {
-    const { condaEnv, isWin } = options;
+    const { condaEnv, isWin, env } = options;
     if (condaEnv && condaEnv !== "") {
         const childProc = spawn("conda", ["run", "--no-capture-output", "-n", condaEnv, command, ...args], {
             shell: true,
+            env: env || process.env,
             detached: !isWin,
             stdio: ["pipe", "pipe", "pipe"],
             encoding: 'utf-8'
@@ -65,6 +66,7 @@ const spawnCommand = (command, args, options) => {
     } else {
         const childProc = spawn(command, args, {
             shell: true,
+            env: env || process.env,
             detached: !isWin,
             stdio: ["pipe", "pipe", "pipe"],
             encoding: 'utf-8'

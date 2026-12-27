@@ -1,4 +1,7 @@
 print("### backend: Python started, loading PsyNeuLink", flush=True)
+# Before the other imports: loading PsyNeuLink is slow, and the viewer can be force-quit meanwhile.
+from exit_with_app import exit_with_app
+exit_with_app()
 from concurrent import futures
 from queue import Queue
 from xml.etree.cElementTree import fromstring
