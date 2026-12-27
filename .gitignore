@@ -58,3 +58,4 @@ package/__pycache__
 # Playwright end-to-end test output
 /e2e-report/
 /e2e-results/
+/src/server/tests/__pycache__

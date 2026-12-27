@@ -1,0 +1,144 @@
+"""Writes parameter changes made in the app into the model's script, one argument at a time.
+
+The app's own copy of a model leaves out much of what a script says (weights, functions, the
+script's variables and helper code), so the model is never regenerated from it. Instead, each
+changed parameter is written into the call that creates its component, e.g. changing RESPONSE's
+integration_rate to 0.2 turns
+
+    response_layer = pnl.RecurrentTransferMechanism(..., integration_rate=rate, ...)
+
+into "integration_rate=0.2" in that call only. Everything else in the file stays byte for byte
+as it was: the edits are spliced into the text at the positions Python's own parser (ast)
+reports, so any formatting works (RedBaron can't edit argument lists spread over several lines).
+"""
+import ast
+
+
+class ScriptEditError(Exception):
+    pass
+
+
+def to_source(param, value):
+    """The Python source for a value from the app's properties panel, or None to remove it.
+    The panel holds source text ("0.2", "pnl.Logistic(gain=2)"), booleans for switches, and
+    "" for a cleared field."""
+    if value is None or (isinstance(value, str) and value.strip() == ""):
+        return None
+    if isinstance(value, bool):
+        return "True" if value else "False"
+    if isinstance(value, (int, float)):
+        return repr(value)
+    source = str(value).strip()
+    try:
+        ast.parse(source, mode="eval")
+    except SyntaxError:
+        raise ScriptEditError(f"{param}: '{source}' is not a valid Python value")
+    return source
+
+
+class _Text:
+    """The script as bytes, addressed by ast positions (line numbers and UTF-8 byte columns)."""
+
+    def __init__(self, source):
+        self.data = source.encode("utf-8")
+        self.line_starts = [0]
+        for i, byte in enumerate(self.data):
+            if byte == ord("\n"):
+                self.line_starts.append(i + 1)
+
+    def offset(self, line, column):
+        return self.line_starts[line - 1] + column
+
+    def start(self, node):
+        return self.offset(node.lineno, node.col_offset)
+
+    def end(self, node):
+        return self.offset(node.end_lineno, node.end_col_offset)
+
+
+def _called_name(call):
+    func = call.func
+    return func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+
+
+def _creating_call(tree, variables, class_name):
+    """The call that creates a component assigned to one of variables at the top level of the
+    script, e.g. the pnl.RecurrentTransferMechanism(...) in "response_layer = ...". If a
+    variable is assigned more than once, the last assignment calling class_name wins."""
+    candidates = []
+    for statement in tree.body:
+        if not isinstance(statement, ast.Assign) or not isinstance(statement.value, ast.Call):
+            continue
+        names = {t.id for t in statement.targets if isinstance(t, ast.Name)}
+        if names & variables:
+            candidates.append(statement.value)
+    matching = [c for c in candidates if _called_name(c) == class_name] or candidates
+    return matching[-1] if matching else None
+
+
+def _edit_call(text, call, param, source):
+    """One splice (start, end, replacement) that sets, adds or, with source None, removes the
+    keyword argument param of call. None if there is nothing to do."""
+    keyword = next((k for k in call.keywords if k.arg == param), None)
+    if keyword is not None and source is not None:
+        return (text.start(keyword.value), text.end(keyword.value), source.encode("utf-8"))
+
+    arguments = sorted(list(call.args) + list(call.keywords), key=lambda n: (n.lineno, n.col_offset))
+    call_end = text.end(call) - 1            # the closing parenthesis
+    if keyword is not None:                  # remove it
+        position = arguments.index(keyword)
+        start = text.start(keyword)
+        if position + 1 < len(arguments):    # up to the next argument
+            return (start, text.start(arguments[position + 1]), b"")
+        if position > 0:                     # last one: from the end of the previous argument
+            previous_end = text.end(arguments[position - 1])
+            tail = text.data[text.end(keyword):call_end]
+            trailing_comma = b"," if tail.strip().startswith(b",") else b""
+            return (previous_end, text.end(keyword) + (tail.index(b",") + 1 if trailing_comma else 0),
+                    trailing_comma)
+        return (start, call_end, b"")        # the only argument
+    if source is None:
+        return None
+
+    addition = f"{param}={source}".encode("utf-8")
+    if not arguments:
+        return (call_end, call_end, addition)
+    last = arguments[-1]
+    last_end = text.end(last)
+    between = text.data[last_end:call_end]
+    if last.lineno != call.lineno:
+        # One argument per line: add a line, indented like the last argument.
+        line_start = text.line_starts[last.lineno - 1]
+        indent = text.data[line_start:text.start(last)]
+        indent = indent[:len(indent) - len(indent.lstrip())]
+        if between.strip().startswith(b","):  # keeps the script's trailing comma style
+            comma_end = last_end + between.index(b",") + 1
+            return (comma_end, comma_end, b"\n" + indent + addition + b",")
+        return (last_end, last_end, b",\n" + indent + addition)
+    return (last_end, last_end, b", " + addition)
+
+
+def apply_parameter_edits(source, edits, components, namespace):
+    """Returns source with edits written in.
+
+    edits: [{"node": component name, "param": parameter, "value": new value from the panel}]
+    components: {component name: the live PsyNeuLink object}
+    namespace: the variables the script defined, to find which one holds each component
+    """
+    for edit in edits:
+        name, param = edit["node"], edit["param"]
+        component = components.get(name)
+        if component is None:
+            raise ScriptEditError(f"Can't find '{name}' in the model")
+        variables = {var for var, value in namespace.items() if value is component}
+        # Re-parse after every edit: each one moves the positions of what follows.
+        text = _Text(source)
+        call = _creating_call(ast.parse(source), variables, type(component).__name__)
+        if call is None:
+            raise ScriptEditError(
+                f"Can't find where the script creates '{name}', so its {param} can't be changed there")
+        splice = _edit_call(text, call, param, to_source(param, edit["value"]))
+        if splice is not None:
+            start, end, replacement = splice
+            source = (text.data[:start] + replacement + text.data[end:]).decode("utf-8")
+    return source

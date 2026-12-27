@@ -12,6 +12,39 @@
 5. Opening `ex_pnl_model_learning.py` replaces the first model (mechanisms A–E, `comp1`).
 6. Quitting the app also stops the Python backend.
 
+`published-models.spec.ts` does the same with a published model: Cohen & Huston's (1994) Stroop
+model from PsyNeuLink's model library (`test_models/published/Cohen_Huston1994_Stroop.py`). It
+checks that what the viewer shows and runs is the model in the file:
+
+1. All 7 layers and all 15 links are drawn, including each recurrent layer's link to itself.
+2. The properties panel shows the values the script set (e.g. `hetero=-2.0`, `integration_rate=0.1`,
+   `pnl.Logistic(x_0=4.0)`).
+3. Hovering a link shows its weights.
+4. Running a trial gives the same results as plain PsyNeuLink running the same file (with the app's
+   own bundled Python, so the expected numbers follow PsyNeuLink upgrades), twice in a row, and
+   leaves the file untouched.
+5. After changing `integration_rate` in the app, running writes just that argument into the file
+   and the results again match plain PsyNeuLink.
+6. **Update Model** writes just the changed argument.
+
+7. Adding a layer to it and clicking **Update Model** asks before rewriting the script, and Cancel
+   leaves the file untouched.
+
+`build-a-model.spec.ts` builds a model from scratch the way a user does: it drags a composition
+and two layers from the sidebar, links them with the link tool, saves with **Update Model** (the
+script goes to `~/.untitled-<time>.py`, which the test removes) and runs it. It checks that:
+
+1. The sidebar offers the layer types that can be built, greys out the ones that can't yet
+   (learning, control, and KohonenMechanism, which PsyNeuLink itself can't construct), and doesn't
+   offer PsyNeuLink's internal base classes.
+2. The saved script runs in plain PsyNeuLink and has both layers and the link.
+3. Running in the app gives the same results as plain PsyNeuLink.
+4. Every layer type the sidebar offers can be added, saved, and built by the saved script.
+
+The backend's script editing and code generation also have Python unit tests, in `src/server/tests`. They need
+PsyNeuLink, so CI runs them with the bundled Python right after building it:
+`"$PSNLV_BUILD_DIR/<arch>/python/bin/python3" -m unittest discover -s src/server/tests`.
+
 `conda-override.spec.ts` is optional. It checks that **PNL Settings → Select Conda Environment**
 can switch the app from its bundled Python to a conda environment, even when conda isn't on
 `PATH` (as when the app is opened from Finder). It runs only when `PSNLV_CONDA_ENV` is set; see
@@ -19,7 +52,8 @@ the comment at the top of that file.
 
 CI (`.github/workflows/macos-app.yml`) runs these against the app installed from the `.dmg`, on
 a fresh macOS runner:
-- **the smoke test** on every pull request, release and manual run
+- **the smoke test, the published model test and the build-a-model test** on every pull request,
+  release and manual run
 - **the conda override test** on releases and manual runs. The workflow installs Miniconda in
   `~/miniconda3` and creates a `psnl015` environment from `package/macos/environment.yml`, which
   adds about 3–5 minutes.

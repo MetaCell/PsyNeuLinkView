@@ -26,9 +26,12 @@ const extractByType = (key, functionObj, isThisFromSummary) => {
             case 'array':
                 return extractArray(functionObj.metadata[key], isThisFromSummary);
             case 'function':
-                //TODO: add functions object for each function property 
-                // return extractFunction(functionObj.metadata[key][Object.keys(functionObj.metadata[key])[0]], isThisFromSummary);
-                return extractFunction(functionObj.functions[Object.keys(functionObj.functions)[0]], isThisFromSummary);
+                // Function fields other than 'function' itself (e.g. integrator_function,
+                // termination_measure) used to show the node's first function, whatever it was,
+                // and the code generator then wrote that into every one of them (an LCAMechanism
+                // got integrator_function=pnl.Logistic()). Leave them empty: PsyNeuLink then
+                // uses its defaults, and values the script set come from the live objects.
+                return '';
             default:
                 return '';
         }
@@ -52,6 +55,12 @@ const extractFunction = (functionObj, isThisFromSummary) => {
 
 
 const extractPrimitive = (functionObj, isThisFromSummary) => {
+    // The summary sometimes holds a whole object here, e.g. a recurrent layer's
+    // combination_function. The panel and the code generator need a value they can show and
+    // write as code, so leave it blank, as if the script hadn't set it.
+    if (functionObj !== null && typeof functionObj === 'object') {
+        return '';
+    }
     return functionObj;
 }
 

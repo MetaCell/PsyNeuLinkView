@@ -144,7 +144,8 @@ export const setResults = (results) => {
         const id = uuidv4();
         activeLoggables.push({
           id: id,
-          label: node.getID() + ' results ' + index,
+          // e.g. "Bidirectional Stroop Model results: RESPONSE [0]" (see parse_results)
+          label: result.name || node.getID() + ' results ' + index,
           parentNode: node.getID(),
           type: node.getOption('pnlClass'),
         });

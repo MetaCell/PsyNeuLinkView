@@ -2,6 +2,7 @@ import pnlStore from "../redux/store";
 import { PNLDefaults } from "../../constants";
 import { PortTypes } from "@metacell/meta-diagram";
 import ModelSingleton from "../model/ModelSingleton";
+import { summaryKey } from "../model/summaryKey";
 import { rpcAPIMessageTypes } from "../../nodeConstants";
 
 declare global {
@@ -28,7 +29,7 @@ export default class QueryService {
     static getPorts(nodeName: string): string {
         const summary: any = ModelSingleton.getSummaries();
         if (summary.hasOwnProperty(nodeName)) {
-            const nodeInfo: any = summary[nodeName][nodeName.replaceAll(/(\[|\]|\s)/g, '_')];
+            const nodeInfo: any = summary[nodeName][summaryKey(nodeName)];
             let ports: string = '[';
             for (const inputPort in nodeInfo?.input_ports) {
                 ports += `(InputPort ${inputPort}), `;

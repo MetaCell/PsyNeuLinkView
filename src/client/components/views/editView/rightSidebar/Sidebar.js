@@ -10,24 +10,32 @@ export const Sidebar = (props) => {
   const updateState = useSelector(state => state.general.updateState);
   const modelTree = useSelector(state => state.general.modelTree);
 
+  const heading = (
+    <Box px={2} paddingY={1.5}>
+      <Typography fontSize={14} fontWeight={500}>
+        Model Hierarchy
+      </Typography>
+    </Box>
+  );
+
   const renderContent = () => {
     if (modelTree !== undefined && modelTree.length > 0 && updateState === updateStates.UPDATE_DONE) {
       return (
         <>
-          <Box px={2} paddingY={1.5}>
-            <Typography fontSize={14} fontWeight={500}>
-              Model Hierarchy
-            </Typography>
-          </Box>
+          {heading}
           <InstancesTreeView datasets={modelTree} />
         </>
       );
     } else {
+      // Same heading and padding as when there is a model, so the panel looks the same.
       return (
         <>
-          <Typography className="no-instance">
-            No instances to display yet.
-          </Typography>
+          {heading}
+          <Box px={2}>
+            <Typography className="no-instance" fontSize={13} color="text.secondary">
+              {'No model yet. Open one with File\u00a0>\u00a0Open\u00a0model, or drag a layer onto the canvas.'}
+            </Typography>
+          </Box>
         </>
       );
     }

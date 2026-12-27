@@ -8,6 +8,8 @@ import psyneulink as pnl
 from io import StringIO
 from utils import PNLTypes, PNLConstants, extract_defaults, PNLCompositions
 from redbaron import RedBaron
+from model.scriptParameters import script_parameters, link_weights
+from model.scriptEditor import apply_parameter_edits
 from model.modelGraph import ModelGraph
 from model.codeGenerator import CodeGenerator
 import traceback
@@ -105,7 +107,9 @@ class ModelParser:
             PNLTypes.MECHANISMS.value: [],
             PNLTypes.COMPOSITIONS.value: [],
             PNLConstants.SUMMARY.value: {},
-            PNLConstants.LOGGABLES.value: {}
+            PNLConstants.LOGGABLES.value: {},
+            PNLConstants.PARAMETERS.value: {},
+            PNLConstants.WEIGHTS.value: []
         }
         pnl.clear_registry()
 
@@ -160,6 +164,13 @@ class ModelParser:
             self.graphviz_graph[PNLConstants.LOGGABLES.value][str(node.name)] = node.loggable_items
         else:
             self.graphviz_graph[PNLConstants.LOGGABLES.value][str(node.name)] = '{}'
+
+        # The values the script set, from the live object (see scriptParameters.py). Never let
+        # this stop a model from loading.
+        try:
+            self.graphviz_graph[PNLConstants.PARAMETERS.value][str(node.name)] = script_parameters(node)
+        except Exception as e:
+            pnls_utils.logError(f"Could not read the parameters of {node.name}: {e}")
 
 
     def get_em_nodes(self, em):
@@ -244,22 +255,40 @@ class ModelParser:
     def get_graphviz_graph(self):
         self.generate_graphviz()
         self.adjust_roots_positions()
+        # Each link's weights, for the tooltip on its arrow (see scriptParameters.py).
+        try:
+            self.graphviz_graph[PNLConstants.WEIGHTS.value] = link_weights(
+                self.model_nodes[PNLTypes.COMPOSITIONS.value].values())
+        except Exception as e:
+            pnls_utils.logError(f"Could not read the link weights: {e}")
         return self.graphviz_graph
 
 
+    # Room above each top-level composition for its name chip, which the app draws 1.75rem
+    # (28px) above the composition's box. At y=0 the chip ended up behind the app's header,
+    # with the icon that opens the composition unreachable.
+    TOP_MARGIN = 60
+
+    @staticmethod
+    def shift_coordinates(coordinates, dx, dy):
+        """Shifts a Graphviz "x,y" or "x1,y1,x2,y2" string by (dx, dy)."""
+        values = [float(v) for v in coordinates.split(',')]
+        return ','.join(str(v + (dx if i % 2 == 0 else dy)) for i, v in enumerate(values))
+
     def adjust_roots_positions(self):
         spacing = 100
+        dy = self.TOP_MARGIN
         # space the compositions first
         for (idx, comp_string) in enumerate(self.graphviz_graph[PNLTypes.COMPOSITIONS.value]):
             composition = json.loads(comp_string)
-            composition['bb'] = ','.join([str(float(i) + spacing) if ix % 2 == 0 else str(float(i)) for (ix,i) in enumerate(composition['bb'].split(','))])
+            composition['bb'] = self.shift_coordinates(composition['bb'], spacing, dy)
             for (cidx, child) in enumerate(composition['objects']):
                 # if it's a nested composition has a bounding box
                 if 'bb' in child:
-                    composition['objects'][cidx]['bb'] = ','.join([str(float(i) + spacing) if ix % 2 == 0 else str(float(i)) for (ix,i) in enumerate(child['bb'].split(','))])
+                    composition['objects'][cidx]['bb'] = self.shift_coordinates(child['bb'], spacing, dy)
                 # if it's a mechanism it has a position
                 elif 'pos' in child:
-                    composition['objects'][cidx]['pos'] = ','.join([str(float(i) + spacing) if ix % 2 == 0 else str(float(i)) for (ix,i) in enumerate(child['pos'].split(','))])
+                    composition['objects'][cidx]['pos'] = self.shift_coordinates(child['pos'], spacing, dy)
             spacing += 700
             self.graphviz_graph[PNLTypes.COMPOSITIONS.value][idx] = json.dumps(composition)
 
@@ -267,7 +296,7 @@ class ModelParser:
         for (idx, mech_string) in enumerate(self.graphviz_graph[PNLTypes.MECHANISMS.value]):
             mechanism = json.loads(mech_string)
             if 'pos' in mechanism:
-                mechanism['pos'] = ','.join([str(float(i) + spacing) if ix % 2 == 0 else str(float(i)) for (ix,i) in enumerate(mechanism['pos'].split(','))])
+                mechanism['pos'] = self.shift_coordinates(mechanism['pos'], spacing, dy)
                 spacing += 700
                 self.graphviz_graph[PNLTypes.MECHANISMS.value][idx] = json.dumps(mechanism)
 
@@ -305,8 +334,12 @@ class ModelParser:
                         assert True
             else:
                 assignment_deep_search = self.all_assigns.find("name", var_name)
-                if assignment_deep_search:
+                if assignment_deep_search and assignment_deep_search.parent is not node:
                     self.execute_node(assignment_deep_search.parent)
+            # Retry only if that defined the name; otherwise this would retry forever (it did,
+            # ending in "maximum recursion depth exceeded", e.g. for matrix = HollowMatrix).
+            if var_name not in self.localvars and var_name not in self.globalvars:
+                raise NameError(f"name '{var_name}' is not defined, in: {node.dumps().strip()[:200]}") from err
             self.execute_node(node)
 
 
@@ -371,66 +404,149 @@ class ModelParser:
         return response
 
 
-    def update_model(self, file, modelJson):
+    def script_variables(self):
+        """{component name: the variable the loaded script assigned it to}, so code generated from
+        the app's model keeps the script's variable names (colors_hidden_layer, not one made
+        from the name "COLORS HIDDEN"). The first top-level assignment of each component wins."""
+        variables = {}
+        for variable in (self.all_assigns_dict or {}):
+            component = self.localvars.get(variable) if isinstance(self.localvars, dict) else None
+            if hasattr(component, "componentType"):
+                variables.setdefault(str(component.name), variable)
+        return variables
+
+
+    def update_model(self, modelJson):
+        """Regenerates the model's source from the diagram and loads it. Returns the new source.
+        The caller writes it to the file, so a failure here never leaves the file half written."""
         oldFST = self.fst
         try:
             newFst = RedBaron("import psyneulink as pnl")
-            codeGenerator = CodeGenerator(modelJson, newFst, self.fst, self.comments, self.all_assigns)
+            codeGenerator = CodeGenerator(modelJson, newFst, self.fst, self.comments, self.all_assigns,
+                                          variables=self.script_variables())
             self.reset_env()
             self.fst = codeGenerator.get_fst()
             self.extract_data_from_model()
-            file.write(self.fst.dumps())
+            return self.fst.dumps()
         except Exception as e:
-            if oldFST:
-                file.write(oldFST.dumps())
-            file.close()
-            raise Exception("Error updating the model\n" + e)
+            self.restore_model(oldFST)
+            raise Exception(f"Error updating the model\n{e}") from e
 
 
-    def save_model(self, file, modelJson):
+    def save_model(self, modelJson):
+        """Like update_model, but generates the source from the diagram alone."""
+        oldFST = self.fst
         try:
             newFst = RedBaron("import psyneulink as pnl")
-            codeGenerator = CodeGenerator(modelJson, newFst)
+            codeGenerator = CodeGenerator(modelJson, newFst, variables=self.script_variables())
             self.reset_env()
             self.fst = codeGenerator.get_fst()
             self.extract_data_from_model()
-            file.write(self.fst.dumps())
+            return self.fst.dumps()
         except Exception as e:
-            file.close()
-            raise Exception("Error saving the model\n" + e)
+            self.restore_model(oldFST)
+            raise Exception(f"Error saving the model\n{e}") from e
+
+
+    def reload_model(self):
+        """Rebuilds the model from the loaded script, as loading it does, so a run starts from
+        fresh objects (no results or state left over from an earlier run)."""
+        fst = self.fst
+        self.reset_env()
+        self.fst = fst
+        self.extract_data_from_model()
+
+
+    def apply_edits(self, edits):
+        """Writes parameter changes from the app into the loaded script (see scriptEditor.py) and
+        rebuilds the model from it. Returns the new source, for the caller to save. If the edited
+        script doesn't build, the previous model is restored and the error raised."""
+        old_fst = self.fst
+        components = {**self.model_nodes[PNLTypes.MECHANISMS.value], **self.model_nodes[PNLTypes.COMPOSITIONS.value]}
+        source = apply_parameter_edits(old_fst.dumps(), edits, components, self.localvars)
+        try:
+            self.reset_env()
+            self.fst = RedBaron(source)
+            self.extract_data_from_model()
+        except Exception as e:
+            self.restore_model(old_fst)
+            raise Exception(f"The model doesn't build with these changes: {e}") from e
+        return source
+
+
+    def apply_log_conditions(self, modelJson):
+        """Turns on the logging the user chose in the app (each node's Loggables) on the
+        model's mechanisms, which updateModel otherwise does by writing it into the code."""
+        for nodes in (modelJson or {}).values():
+            for node in nodes if isinstance(nodes, list) else []:
+                loggables = node.get('class_inputs', {}).get('Loggables') if isinstance(node, dict) else None
+                mechanism = self.find_component(node.get('id', ''), PNLTypes.MECHANISMS.value) if loggables else None
+                if mechanism is None:
+                    continue
+                for loggable, condition in loggables.items():
+                    if condition != 'OFF':
+                        try:
+                            mechanism.set_log_conditions(loggable)
+                        except Exception as e:
+                            pnls_utils.logError(f"Could not log {loggable} of {mechanism.name}: {e}")
+
+
+    def restore_model(self, oldFST):
+        """After a failed update, load the previous model again so the app keeps working with it."""
+        self.reset_env()
+        if oldFST is None:
+            return
+        try:
+            self.fst = oldFST
+            self.extract_data_from_model()
+        except Exception as e:
+            pnls_utils.logError(f"Could not restore the previous model: {e}")
 
 
     def get_input_object(self):
         return {}
 
+    def find_component(self, name, kind):
+        """The model's component called name (its PsyNeuLink name, as the app shows it), falling
+        back to a Python variable of that name. The app identifies components by their name,
+        which often differs from the script's variable, e.g. name='Bidirectional Stroop Model'
+        for the variable Bidirectional_Stroop."""
+        component = self.model_nodes[kind].get(name)
+        if component is None and name in self.localvars and hasattr(self.localvars[name], "componentType"):
+            component = self.localvars[name]
+        return component
+
     def run_model(self, target, inputs, model=None):
         all_results = {}
         all_results['raw_output'] = []
-        if target in self.localvars:
-            if self.localvars[target].componentType == 'Composition':
-                self.localvars[target].run(inputs=inputs)
-                all_results['target'] = target
-                all_results['raw_output'].append("Results = " + str(self.localvars[target].results))
-                all_results['results'] = self.parse_results(self.check_array(self.localvars[target].results), inputs, target)
-                all_results['logs'] = {}
-                for innerType in model:
-                    for node in model[innerType]:
-                        if 'id' in node and node['id'] in self.localvars:
-                            if 'class_inputs' in model['ProcessingMechanism'][0] and 'Loggables' in model['ProcessingMechanism'][0]['class_inputs']:
-                                all_results['logs'][node['id']] = {}
-                                for loggable in self.localvars[node['id']].loggable_items:
-                                    if self.localvars[node['id']].loggable_items[loggable] != 'OFF':
-                                        jsonArray = []
-                                        csv_result = self.localvars[node['id']].log.csv(entries=loggable)
-                                        all_results['raw_output'].append("Log condition: " + str(loggable))
-                                        all_results['raw_output'].append(str(csv_result))
-                                        buffer = StringIO(csv_result)
-                                        reader = csv.reader(buffer)
-                                        for row in reader:
-                                            jsonArray.append(row)
-                                        all_results['logs'][node['id']][loggable] = self.parse_loggable_results(jsonArray, loggable, target)
-            else:
-                raise Exception("Execution for non-composition targets is not yet supported")
+        composition = self.find_component(target, PNLTypes.COMPOSITIONS.value)
+        if composition is None:
+            raise Exception(f"Can't run '{target}': no composition with that name in the model. "
+                            "Execution for non-composition targets is not yet supported")
+        composition.run(inputs=inputs)
+        all_results['target'] = str(composition.name)
+        all_results['raw_output'].append("Results = " + str(composition.results))
+        all_results['results'] = self.parse_results(composition, inputs)
+        all_results['logs'] = {}
+        for innerType in (model or {}):
+            for node in model[innerType]:
+                if not isinstance(node, dict) or 'id' not in node:
+                    continue
+                mechanism = self.find_component(node['id'], PNLTypes.MECHANISMS.value)
+                if mechanism is None or 'Loggables' not in node.get('class_inputs', {}):
+                    continue
+                for loggable in mechanism.loggable_items:
+                    if mechanism.loggable_items[loggable] != 'OFF':
+                        all_results['logs'].setdefault(node['id'], {})
+                        jsonArray = []
+                        csv_result = mechanism.log.csv(entries=loggable)
+                        all_results['raw_output'].append("Log condition: " + str(loggable))
+                        all_results['raw_output'].append(str(csv_result))
+                        buffer = StringIO(csv_result)
+                        reader = csv.reader(buffer)
+                        for row in reader:
+                            jsonArray.append(row)
+                        all_results['logs'][node['id']][loggable] = self.parse_loggable_results(jsonArray, loggable, target)
         return all_results
 
     def parse_loggable_results(self, results, loggable, parent):
@@ -475,25 +591,59 @@ class ModelParser:
     def cleanup_loggable(self, loggable):
         return loggable.replace(" '", "").replace("'", "")
 
-    def parse_results(self, results, inputs, target):
-        processed_results = []
-        for resultsIndexI, resultsRowS in enumerate(results):
-            for singleIndex, singleResult in enumerate(resultsRowS):
-                if len(processed_results) < singleIndex + 1:
-                    processed_results.insert(singleIndex, {
-                        'id': str(target) + " results " + str(singleIndex + 1),
-                        'name': str(target) + " results " + str(singleIndex + 1),
-                        'info': []
+    def parse_results(self, composition, inputs):
+        """The composition's results as series for the Visualise view: one per output, or one per
+        unit of an output with several units (e.g. RESPONSE [0], RESPONSE [1]), each with one
+        point per trial."""
+        target = str(composition.name)
+        results = self.check_array(composition.results)
+        output_names = self.output_names(composition)
+        series = {}
+        for trial, outputs in enumerate(results):
+            for index, value in enumerate(outputs):
+                values = np.ravel(np.asarray(value, dtype=float)).tolist()
+                label = self.output_label(output_names, index)
+                for unit, number in enumerate(values):
+                    name = f"{target} results: {label}" + (f" [{unit}]" if len(values) > 1 else "")
+                    if name not in series:
+                        series[name] = {'id': name, 'name': name, 'info': []}
+                    series[name]['info'].append({
+                        'x': trial,
+                        'y': number,
+                        'text': f"trial {trial}, input = {self.trial_input(inputs, trial)}, output = {number}",
                     })
-                input = self.extract_primitive(inputs[resultsIndexI])
-                position = self.extract_primitive(resultsIndexI)
-                result = self.extract_primitive(singleResult)
-                processed_results[singleIndex]['info'].append({
-                    'x': position,
-                    'y': result,
-                    'text': "input = " + str(input) + ", position / x = " + str(position) + ", output / y = " + str(result)
-                });
-        return processed_results
+        return list(series.values())
+
+    def output_names(self, composition):
+        """Names for the composition's outputs, in the order of its results: the output node's
+        name, plus the port's name when that node has more than one output port."""
+        names = []
+        try:
+            by_cim_port = {cim_out: node_port for node_port, (_, cim_out) in composition.output_CIM_ports.items()}
+            for cim_port in composition.output_CIM.output_ports:
+                node_port = by_cim_port.get(cim_port)
+                if node_port is None:
+                    names.append(str(cim_port.name))
+                elif len(node_port.owner.output_ports) > 1:
+                    names.append(f"{node_port.owner.name} {node_port.name}")
+                else:
+                    names.append(str(node_port.owner.name))
+        except Exception:
+            pass
+        return names
+
+    def output_label(self, output_names, index):
+        return output_names[index] if index < len(output_names) else str(index + 1)
+
+    def trial_input(self, inputs, trial):
+        """What was given as input on a trial, for the chart's hover text. Inputs are a list
+        (one entry per trial) or a dict {input node: value or list of values}."""
+        try:
+            if isinstance(inputs, dict):
+                return {str(getattr(k, "name", k)): v for k, v in inputs.items()}
+            return inputs[trial] if trial < len(inputs) else ""
+        except Exception:
+            return ""
 
     def extract_primitive(self, item):
         if isinstance(item, list) and len(item) == 1:

@@ -38,6 +38,7 @@ import {
 } from '../../../resources/model';
 import { CreateLinkState } from '../../../model/state/CreateLinkState';
 import { CustomLinkFactory } from './projections/CustomLinkFactory';
+import LinkWeightsHover from './projections/LinkWeightsHover';
 // * use custom port factory when need arises
 // import { CustomPortFactory } from './projections/CustomPortFactory';
 
@@ -284,6 +285,7 @@ class MainEdit extends React.Component {
           />
         )}
         <Sidebar />
+        <LinkWeightsHover />
       </div>
     );
   }

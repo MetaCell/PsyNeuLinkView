@@ -102,6 +102,21 @@ require("fs").writeFileSync(spec, JSON.stringify({
   ],
 }, null, 2));
 ' "$APP" "$ASSETS" "$SPEC"
-"$ROOT/node_modules/.bin/appdmg" "$SPEC" "$DMG"
+# appdmg sometimes fails on CI's Intel runners while unmounting its temporary image
+# ("hdiutil: detach failed - No such file or directory"), so try up to 3 times, clearing any
+# leftover mounted volume and partial .dmg in between.
+for attempt in 1 2 3; do
+  if "$ROOT/node_modules/.bin/appdmg" "$SPEC" "$DMG"; then
+    break
+  fi
+  if [ "$attempt" = 3 ]; then
+    echo "appdmg failed 3 times" >&2
+    exit 1
+  fi
+  echo "### appdmg failed (attempt $attempt of 3), retrying"
+  hdiutil detach "/Volumes/PsyNeuLink Viewer" -force 2>/dev/null || true
+  rm -f "$DMG"
+  sleep 5
+done
 
 echo "### Done: $DMG ($(du -h "$DMG" | cut -f1))"

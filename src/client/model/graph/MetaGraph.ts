@@ -174,10 +174,16 @@ export class MetaGraph {
             const link = child.toModel();
             const source = this.getNodeDFS(child.getSourceId());
             const target = this.getNodeDFS(child.getTargetId());
-            if (source && target) {
-                link.setSourcePort(source.getPort(child.getSourcePortId()));
-                link.setTargetPort(target.getPort(child.getTargetPortId()));
+            const sourcePort = source?.getPort(child.getSourcePortId());
+            const targetPort = target?.getPort(child.getTargetPortId());
+            // Skip a link whose port can't be found rather than stop the whole model from
+            // loading: setSourcePort/setTargetPort throw on a missing port.
+            if (sourcePort && targetPort) {
+                link.setSourcePort(sourcePort);
+                link.setTargetPort(targetPort);
                 this.links.push(link);
+            } else if (source && target) {
+                console.warn(`Not drawing ${child.getId()}: port ${sourcePort ? child.getTargetPortId() : child.getSourcePortId()} not found`);
             }
         });
         this.notify({type: MetaGraphEventTypes.LINK_ADDED, payload: links})
