@@ -4,8 +4,9 @@
  *
  * Runs only when PSNLV_CONDA_ENV names a conda environment with a PsyNeuLink version the viewer
  * supports. Create one from package/macos/environment.yml
- * (`conda env create -n psnl015 -f package/macos/environment.yml`). PsyNeuLink 0.21 changed its
- * logging API and the viewer can't load models with it yet.
+ * (`conda env create -n psnl015 -f package/macos/environment.yml`). Don't use PsyNeuLink
+ * 0.19.1-0.21.0: their graph output is broken (fixed upstream in 0.21.1), so the diagram is
+ * empty. 0.21.1 needs the viewer fix in PR #184.
  *   PSNLV_APP=... PSNLV_CONDA_ENV=psnl015 yarn test:e2e conda-override
  * conda doesn't need to be on PATH: the app looks in the usual install locations, as it must
  * when opened from Finder.
@@ -31,12 +32,20 @@ const portIsOpen = (port: number) => new Promise<boolean>((resolve) => {
   s.once('connect', () => { s.destroy(); resolve(true); });
   s.once('error', () => resolve(false));
 });
-// Executable of the running backend (the Python running rpc_server.py), or '' if none.
+// Whether a command line is the backend: a Python interpreter running src/server/rpc_server.py,
+// either the app's own (".../bin/python3 -u .../src/server/rpc_server.py") or the one `conda run`
+// starts ("python .../src/server/rpc_server.py"). Not `conda run` itself, and not any other
+// process that only mentions the script, such as a shell running `pkill -f rpc_server.py`.
+const isBackend = (command: string) =>
+  /(^|\/)python[0-9.]*\s/.test(command) && command.includes('src/server/rpc_server.py') &&
+  !command.includes('conda run');
+// Executable of the running backend, or '' if none.
 // `conda run` starts it as plain `python ...`, so read the binary path rather than the command line.
 const serverCommand = () => {
   try {
     const pid = execSync('ps -axo pid,command', { encoding: 'utf8' }).split('\n')
-      .find((l) => l.includes('rpc_server.py') && !l.includes('conda run'))?.trim().split(/\s+/)[0];
+      .map((l) => l.trim().match(/^(\d+)\s+(.*)$/))
+      .find((m) => m && isBackend(m[2]))?.[1];
     if (!pid) return '';
     return execSync(`lsof -a -p ${pid} -d txt -Fn`, { encoding: 'utf8' })
       // Match the interpreter itself (".../bin/python3.11"), not other mapped files with "python"
@@ -69,6 +78,11 @@ test.describe.serial('Switching to a conda environment', () => {
       env: { HOME: os.homedir(), USER: os.userInfo().username, PATH: '/usr/bin:/bin:/usr/sbin:/sbin' },
       timeout: 60_000,
     });
+    // 60 s for each click or check on the app window. playwright.config.ts can't set this: its
+    // actionTimeout only reaches browser pages, not an Electron app's windows, which keep
+    // Playwright's 30 s default. Right after a first launch the window is busy loading its code
+    // (~5 s in an Intel VM, several times that on GitHub's Intel runners).
+    app.context().setDefaultTimeout(60_000);
     appPid = app.process().pid;
     await expect.poll(() => app.windows().some((w) => w.url().endsWith('index.html')), { timeout: 60_000 }).toBe(true);
     win = app.windows().find((w) => w.url().endsWith('index.html'))!;

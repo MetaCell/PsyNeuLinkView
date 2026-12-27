@@ -4,6 +4,7 @@ const { resolve } = require("path");
 const bundledPython = require("./bundledPython");
 const sleep = require("./utils").sleep;
 const logOutput = require("./utils").logOutput;
+const logStage = require("./utils").logStage;
 const killProcess = require("./utils").killProcess;
 const spawnCommand = require("./utils").spawnCommand;
 const executeCommand = require("./utils").executeCommand;
@@ -73,19 +74,28 @@ const psyneulinkHandlerFactory = (function(){
         // this.serverProc = null;
         this.psyneulinkInstalled = false;
         this.environment = parseArguments(process.argv)['--mode'] || environments.PROD;
+        // How long the backend may take to start (ms) before the app gives up on it. A first launch
+        // took about 1 min in an Intel VM, and the smoke test allows 4 min on CI's slow Intel Macs.
+        this.startTimeout = 5 * 60 * 1000;
 
         this.usesBundledPython = () => {
             return Boolean(this.bundledPython) && !this.condaEnv;
         }
 
-        this.isPsyneulinkInstalled = () => {
-            const pipPsyneuLink = this.runSyncCommand("pip show psyneulink");
+        // Async, like the other commands run at startup: this runs in the main process, and while
+        // a synchronous command runs the window freezes too (with a conda env, `conda run ...`
+        // took 4-7 s on an Intel Mac).
+        this.isPsyneulinkInstalled = async () => {
+            const pipPsyneuLink = await this.runCommand("pip show psyneulink");
             this.psyneulinkInstalled = pipPsyneuLink.includes("Name: psyneulink");
             return this.psyneulinkInstalled;
         }
 
         this.getCondaEnvs = async () => {
-            const condaEnvList = await executeSyncCommand("conda env list");
+            // Not executeSyncCommand: this also runs in the window (preload), and a blocking
+            // `conda env list` freezes the whole window until conda answers, which can take
+            // many seconds (e.g. a cold conda on an Intel Mac).
+            const condaEnvList = await executeCommand("conda env list");
             if (!condaEnvList.includes("# conda environments")) {
                 // conda isn't installed or isn't on PATH
                 return [];
@@ -127,12 +137,7 @@ const psyneulinkHandlerFactory = (function(){
             return result;
         }
 
-        this.runSyncCommand = (command) => {
-            const result = executeSyncCommand(this.wrapCommand(command));
-            return result;
-        }
-
-        this.installViewerDependencies = () => {
+        this.installViewerDependencies = async () => {
             if (this.usesBundledPython()) {
                 // The bundled environment already contains everything, and the app bundle
                 // must not be modified at runtime.
@@ -142,9 +147,10 @@ const psyneulinkHandlerFactory = (function(){
             try {
                 // TODO: the below will be removed in favour of the pip packaging, since this entire step will
                 // be removed and redbaron and graphviz will be installed as part of the pip install
-                let result = this.runSyncCommand("pip install redbaron===0.9.2");
+                // Async (see isPsyneulinkInstalled): together these took 13 s on an Intel Mac.
+                let result = await this.runCommand("pip install redbaron===0.9.2");
                 logOutput(Date.now() + " INFO: " + result + "\n", true);
-                result = this.runSyncCommand("pip install graphviz");
+                result = await this.runCommand("pip install graphviz");
                 logOutput(Date.now() + " INFO: " + result + "\n", true);
                 return true;
             } catch (error) {
@@ -206,20 +212,29 @@ const psyneulinkHandlerFactory = (function(){
                 const serverScript = resolve(__dirname, "../../server/rpc_server.py");
                 // New server on the same port: talk to it over a fresh gRPC connection.
                 grpcClient.reset();
+                // The backend stops by itself if the app is force-quit or crashes (exit_with_app.py).
+                const exitWithApp = { PSNLV_EXIT_WITH_APP: "1" };
                 if (this.usesBundledPython()) {
                     // No shell, so paths with spaces work.
                     this.serverProc = spawn(this.bundledPython, ["-u", serverScript], {
-                        env: bundledPython.getBundledPythonEnv(),
+                        env: { ...bundledPython.getBundledPythonEnv(), ...exitWithApp },
                         detached: true,
                         stdio: ["pipe", "pipe", "pipe"],
                     });
                 } else {
                     // Quoted: the app lives in "/Applications/PsyNeuLink Viewer.app".
                     const pythonServer = "python " + quote(serverScript);
-                    this.serverProc = spawnCommand(pythonServer, [], { condaEnv: this.condaEnv, isWin: os.platform() === "win32" });
+                    this.serverProc = spawnCommand(pythonServer, [], {
+                        condaEnv: this.condaEnv,
+                        isWin: os.platform() === "win32",
+                        env: { ...process.env, ...exitWithApp },
+                    });
                 }
                 let serverExited = false;
+                let serverStarted = false;
                 const proc = this.serverProc;
+                const spawnedAt = Date.now();
+                logStage('main', `backend started (pid ${proc.pid})`);
                 proc.on('exit', (code) => {
                     serverExited = true;
                     logOutput(Date.now() + " INFO: Python RPC server exited with code " + code + "\n", true);
@@ -228,35 +243,54 @@ const psyneulinkHandlerFactory = (function(){
                         this.serverProc = null;
                     }
                 });
-                let serverStarted = false;
+                proc.on('error', (err) => {
+                    logOutput(Date.now() + " ERROR: " + err + "\n", true);
+                    // No pid: it couldn't be launched (e.g. a damaged copy of the app), and then
+                    // 'exit' never comes.
+                    if (proc.pid === undefined) {
+                        serverExited = true;
+                        if (this.serverProc === proc) {
+                            this.serverProc = null;
+                        }
+                    }
+                });
+                // Read both outputs from the start. A pipe nobody reads fills up, and then the
+                // backend blocks on its next write (to stderr, warnings) and never starts.
+                // `seen` keeps the end of the output, in case the message arrives in two pieces.
+                let seen = "";
+                proc.stdout.on('data', function (data) {
+                    logOutput(Date.now() + " INFO: " + data + "\n", true);
+                    seen = (seen + data.toString()).slice(-200);
+                    if (seen.includes("### PsyNeuLinkViewer Server UP ###")) {
+                        serverStarted = true;
+                    }
+                });
+                proc.stderr.on('data', function (data) {
+                    logOutput(Date.now() + " ERROR: " + data + "\n", true);
+                });
+                let lastReport = spawnedAt;
                 while (!serverStarted) {
                     if (serverExited) {
                         // e.g. port 50051 already in use, or the environment is broken
                         logOutput(Date.now() + " ERROR: Python RPC server stopped before it was ready\n", true);
                         return false;
                     }
-                    const buffer = proc.stdout.read();
-                    if (buffer !== null && buffer.toString().includes("### PsyNeuLinkViewer Server UP ###")) {
-                        serverStarted = true;
+                    if (Date.now() - spawnedAt >= this.startTimeout) {
+                        logOutput(Date.now() + " ERROR: Python RPC server not ready after " +
+                            Math.round(this.startTimeout / 1000) + " s, stopping it\n", true);
+                        killServerProcess(proc);
+                        if (this.serverProc === proc) {
+                            this.serverProc = null;
+                        }
+                        return false;
                     }
-                    await sleep(2000);
+                    if (Date.now() - lastReport >= 30000) {
+                        lastReport = Date.now();
+                        logStage('main', `still waiting for the backend after ${Math.round((lastReport - spawnedAt) / 1000)} s`);
+                    }
+                    await sleep(500);
                 }
-                logOutput(Date.now() + " START: Starting Python RPC server \n", true);
-
-                proc.on('error', function (err) {
-                    logOutput(Date.now() + " ERROR: " + err + "\n", true);
-                });
-
-                proc.stdout.on('data', function (data) {
-                    logOutput(Date.now() + " INFO: " + data + "\n", true);
-                    if (data.toString().includes("### PsyNeuLinkViewer Server UP ###")) {
-                        serverStarted = true;
-                    }
-                });
-
-                proc.stderr.on('data', function (data) {
-                    logOutput(Date.now() + " ERROR: " + data + "\n", true);
-                });
+                logStage('main', `backend up after ${((Date.now() - spawnedAt) / 1000).toFixed(1)} s`);
                 return true;
             } catch (error) {
                 logOutput(Date.now() + " ERROR: " + error + "\n", true);

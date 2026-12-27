@@ -4,9 +4,9 @@ import { useDispatch, useSelector } from "react-redux";
 import { ModalsLayout } from "./ModalsLayout";
 import { CustomSelect } from "./CustomSelect";
 import vars from "../../assets/styles/variables";
-import { messageTypes } from "../../../nodeConstants";
+import { appStates, messageTypes } from "../../../nodeConstants";
 import { Button, Typography, Stack } from "@mui/material";
-import { setCondaEnvSelection, setSpinner } from "../../redux/actions/general";
+import { setCondaEnvSelection, setServerStatus, setSpinner } from "../../redux/actions/general";
 
 const { lightBlack, listItemActiveBg } = vars;
 
@@ -16,6 +16,7 @@ export const CondaSelectionDialog = ({ getMenuItems }) => {
     currentEnv = window.interfaces.PsyneulinkHandler.getCondaEnv();
   }
   const [allEnvs, setAllEnvs] = useState([]);
+  const [loadingEnvs, setLoadingEnvs] = useState(false);
   const [condaEnv, setCondaEnv] = useState(currentEnv);
   const dispatch = useDispatch();
   const spinnerEnabled = useSelector((state) => state.general.spinnerEnabled);
@@ -23,16 +24,28 @@ export const CondaSelectionDialog = ({ getMenuItems }) => {
     (state) => state.general.condaEnvSelection
   );
 
+  // List the conda environments when the dialog opens, not when the app starts: the dialog is
+  // mounted at startup even though it's hidden, and most people never open it.
   useEffect(() => {
-    const getEnvs = async () => {
-      let envs = []
-      if (window.interfaces) {
-        envs = await window.interfaces.PsyneulinkHandler.getCondaEnvs();
+    if (!condaEnvSelection || !window.interfaces) {
+      return undefined;
+    }
+    let cancelled = false;
+    setLoadingEnvs(true);
+    window.interfaces.PsyneulinkHandler.getCondaEnvs().catch((error) => {
+      // Show an empty list rather than "Loading" forever.
+      console.error("Could not list the conda environments:", error);
+      return [];
+    }).then((envs) => {
+      if (!cancelled) {
+        setAllEnvs(envs);
+        setLoadingEnvs(false);
       }
-      setAllEnvs(envs);
+    });
+    return () => {
+      cancelled = true;
     };
-    getEnvs();
-  }, []);
+  }, [condaEnvSelection]);
 
   const onCloseCondaSelectionDialog = () => {
     dispatch(setCondaEnvSelection(false));
@@ -63,7 +76,7 @@ export const CondaSelectionDialog = ({ getMenuItems }) => {
           </Typography>
           <CustomSelect
             getMenuItems={getMenuItems}
-            placeholder="Conda environment"
+            placeholder={loadingEnvs ? "Loading conda environments…" : "Conda environment"}
             value={condaEnv}
             options={allEnvs}
             onSelectChange={(val) => setCondaEnv(val.target.value)}
@@ -90,6 +103,8 @@ export const CondaSelectionDialog = ({ getMenuItems }) => {
               payload: condaEnv,
             });
             dispatch(setCondaEnvSelection(false));
+            // The backend restarts, so the overlay says "Starting PsyNeuLink…" again.
+            dispatch(setServerStatus(appStates.SERVER_STOPPED));
             dispatch(setSpinner(true));
           }}
         >

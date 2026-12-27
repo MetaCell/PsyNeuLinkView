@@ -44,6 +44,9 @@ test passed.
 - **`locks/`** holds the exact versions of every package resolved from `environment.yml`, one pair
   of files per platform (`osx-arm64`, `osx-64`), so every build ships the same environment.
   Intel gets torch 2.2.x, because PyTorch stopped publishing Intel macOS builds after 2.2.
+  Both files of a pair also hold a hash of every package (`lock_pip_hashes.py` adds pip's), and the
+  build stops if a downloaded pip package doesn't match. pip packages are never compiled during the
+  build.
 - **`build_python_env.sh`** creates the environment with micromamba and packs a relocatable copy with
   conda-pack. The app runs it in place, without `conda-unpack`, so the app bundle is never
   modified after install.

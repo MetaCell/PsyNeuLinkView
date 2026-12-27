@@ -11,6 +11,15 @@ on:
       - created
   workflow_dispatch:
 
+# A new push to a pull request cancels its older run. Release and manual runs each get a group of
+# their own (run_id), so they are never cancelled.
+concurrency:
+  group: macos-app-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write   # to attach the .dmg to a release
+
 jobs:
   build-and-test:
     strategy:
@@ -25,7 +34,11 @@ jobs:
             miniconda: MacOSX-x86_64
     name: build-and-test (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}     # a fresh VM for every run
-    timeout-minutes: 60
+    # Intel runners are slow: a full run took 58-60 min (the app build alone up to 25 min).
+    # Each test has its own, much shorter limit, so a hung app still fails quickly. Steps that
+    # download or build also have their own limits (2-3x the slowest seen), so a stalled one
+    # fails with its own name instead of running into the job limit.
+    timeout-minutes: 90
     env:
       PSNLV_ARCH: ${{ matrix.arch }}
     steps:
@@ -44,33 +57,41 @@ jobs:
         init-shell: bash
 
     - name: install dependencies
-      run: yarn install --frozen-lockfile
+      timeout-minutes: 20
+      # 10 min per download, not yarn's 30 s: a slow runner once timed out on
+      # @mui/icons-material, a very large package.
+      run: yarn install --frozen-lockfile --network-timeout 600000
 
     - name: build bundled Python environment (from package/macos/locks)
+      timeout-minutes: 45
       shell: bash -el {0}
       run: package/macos/build_python_env.sh
 
     - name: build app and dmg
+      timeout-minutes: 45
       run: package/macos/build_app.sh
 
     - name: install from the dmg into /Applications
+      timeout-minutes: 15
       run: |
         DMG=$(ls "$PSNLV_BUILD_DIR"/PsyNeuLinkViewer-*-"$PSNLV_ARCH".dmg)
         echo "DMG=$DMG" >> "$GITHUB_ENV"
         MNT=$(hdiutil attach -nobrowse -readonly "$DMG" | awk -F'\t' '/\/Volumes\//{print $NF}')
-        cp -R "$MNT/PsyNeuLink Viewer.app" /Applications/
+        # ditto, like dragging it in Finder: keeps modification times (cp -R doesn't).
+        ditto "$MNT/PsyNeuLink Viewer.app" "/Applications/PsyNeuLink Viewer.app"
         hdiutil detach "$MNT"
         codesign --verify --deep --strict "/Applications/PsyNeuLink Viewer.app"
         du -sh "$DMG" "/Applications/PsyNeuLink Viewer.app"
 
     # Releases and manual runs also test "Select Conda Environment" (e2e/conda-override.spec.ts)
     # against a conda env with a supported PsyNeuLink, installed the way a researcher would.
-    # TEMPORARY (PR #183): runs on pull requests too, so the full release set of tests shows on the
-    # PR. After merging, restore releases and manual runs only by putting back:
-    #   if: github.event_name != 'pull_request'
-    - name: install Miniconda and a PsyNeuLink env (TEMPORARY - every run, including PRs)
+    - name: install Miniconda and a PsyNeuLink env (releases and manual runs)
+      timeout-minutes: 20
+      if: github.event_name != 'pull_request'
       run: |
-        curl -fsSL -o "$RUNNER_TEMP/miniconda.sh" https://repo.anaconda.com/miniconda/Miniconda3-latest-${{ matrix.miniconda }}.sh
+        # Retry: a runner once failed to resolve repo.anaconda.com (a brief DNS glitch on the runner).
+        curl -fsSL --retry 5 --retry-all-errors --retry-delay 15 --connect-timeout 30 \
+          -o "$RUNNER_TEMP/miniconda.sh" https://repo.anaconda.com/miniconda/Miniconda3-latest-${{ matrix.miniconda }}.sh
         bash "$RUNNER_TEMP/miniconda.sh" -b -p "$HOME/miniconda3"
         "$HOME/miniconda3/bin/conda" tos accept --override-channels \
           --channel https://repo.anaconda.com/pkgs/main --channel https://repo.anaconda.com/pkgs/r || true
@@ -78,6 +99,7 @@ jobs:
         echo "PSNLV_CONDA_ENV=psnl015" >> "$GITHUB_ENV"
 
     - name: Playwright tests on the installed app (smoke test; conda override on releases)
+      timeout-minutes: 25
       env:
         PSNLV_APP: /Applications/PsyNeuLink Viewer.app
       run: yarn test:e2e
@@ -90,7 +112,7 @@ jobs:
         path: |
           e2e-report
           e2e-results
-          ~/psyneulinkviewer.log
+          ~/psyneulinkviewer.log*
         retention-days: 14
 
     - name: upload dmg
