@@ -32,7 +32,11 @@ export const CondaSelectionDialog = ({ getMenuItems }) => {
     }
     let cancelled = false;
     setLoadingEnvs(true);
-    window.interfaces.PsyneulinkHandler.getCondaEnvs().then((envs) => {
+    window.interfaces.PsyneulinkHandler.getCondaEnvs().catch((error) => {
+      // Show an empty list rather than "Loading" forever.
+      console.error("Could not list the conda environments:", error);
+      return [];
+    }).then((envs) => {
       if (!cancelled) {
         setAllEnvs(envs);
         setLoadingEnvs(false);
