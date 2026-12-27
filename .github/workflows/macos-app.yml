@@ -11,6 +11,15 @@ on:
       - created
   workflow_dispatch:
 
+# A new push to a pull request cancels its older run. Release and manual runs each get a group of
+# their own (run_id), so they are never cancelled.
+concurrency:
+  group: macos-app-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write   # to attach the .dmg to a release
+
 jobs:
   build-and-test:
     strategy:
