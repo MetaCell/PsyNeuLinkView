@@ -81,7 +81,7 @@ if [[ "$ARCH" == x64 && "$HOST_ARCH" == arm64 ]] && ! arch -x86_64 /usr/bin/true
     exit 1
 fi
 
-rm -rf "$ENV_PREFIX" "$OUT" "$BUILD/python-$ARCH.tar.gz"
+rm -rf "$ENV_PREFIX" "$ENV_PREFIX.aside" "$OUT" "$BUILD/python-$ARCH.tar.gz"
 mkdir -p "$BUILD/$ARCH"
 
 if [[ "${1:-}" == "--update-lock" ]]; then
@@ -145,5 +145,32 @@ pyc = pathlib.Path(importlib.util.cache_from_source(str(pkg)))
 if not pyc.exists() or int.from_bytes(pyc.read_bytes()[4:8], "little") != 0b01:
     sys.exit(f"precompiling failed: {pyc} is missing or still timestamp-based")
 PY
+
+echo "### Checking the packed copy"
+# The copy the app ships, run the way the app runs it (src/client/interfaces/bundledPython.js).
+# The original is moved aside meanwhile: a path in the copy that still points to it would work here
+# and fail on a user's Mac. The trap puts it back if the check fails or is interrupted.
+restore_env() {
+    if [[ -d "$ENV_PREFIX.aside" ]]; then
+        mv "$ENV_PREFIX.aside" "$ENV_PREFIX"
+        echo "### The packed copy failed its check, which ran with $ENV_PREFIX moved away" \
+             "(it is back now). Move it away again to reproduce the failure." >&2
+    fi
+}
+trap restore_env EXIT
+mv "$ENV_PREFIX" "$ENV_PREFIX.aside"
+(
+    export PATH="$OUT/bin:/usr/bin:/bin:/usr/sbin:/sbin" PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
+    export FONTCONFIG_PATH="$OUT/etc/fonts" FONTCONFIG_FILE=fonts.conf
+    # Draws a graph too: `dot -V` doesn't load graphviz's plugins or fonts.
+    "$OUT/bin/python3" - <<'PY'
+import graphviz, grpc, psyneulink, redbaron
+svg = graphviz.Source("digraph { a -> b }").pipe(format="svg", quiet=False)
+if b"<svg" not in svg:
+    raise SystemExit("graphviz drew nothing")
+print("psyneulink", psyneulink.__version__, "and graphviz work in the packed copy")
+PY
+)
+mv "$ENV_PREFIX.aside" "$ENV_PREFIX"
 
 echo "### Done ($ARCH): $OUT ($(du -sh "$OUT" | cut -f1))"

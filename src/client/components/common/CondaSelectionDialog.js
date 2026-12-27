@@ -4,9 +4,9 @@ import { useDispatch, useSelector } from "react-redux";
 import { ModalsLayout } from "./ModalsLayout";
 import { CustomSelect } from "./CustomSelect";
 import vars from "../../assets/styles/variables";
-import { messageTypes } from "../../../nodeConstants";
+import { appStates, messageTypes } from "../../../nodeConstants";
 import { Button, Typography, Stack } from "@mui/material";
-import { setCondaEnvSelection, setSpinner } from "../../redux/actions/general";
+import { setCondaEnvSelection, setServerStatus, setSpinner } from "../../redux/actions/general";
 
 const { lightBlack, listItemActiveBg } = vars;
 
@@ -103,6 +103,8 @@ export const CondaSelectionDialog = ({ getMenuItems }) => {
               payload: condaEnv,
             });
             dispatch(setCondaEnvSelection(false));
+            // The backend restarts, so the overlay says "Starting PsyNeuLink…" again.
+            dispatch(setServerStatus(appStates.SERVER_STOPPED));
             dispatch(setSpinner(true));
           }}
         >

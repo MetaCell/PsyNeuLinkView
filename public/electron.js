@@ -1,3 +1,5 @@
+// npm packages required here, in the preload or in anything they load must also be listed in
+// package/macos/build_app.sh: the packaged app contains only those.
 const fs = require("fs");
 const os = require("os");
 const _ = require('lodash');
