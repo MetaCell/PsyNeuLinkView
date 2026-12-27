@@ -156,10 +156,14 @@ class ModelParser:
         else:
             self.graphviz_graph[PNLConstants.SUMMARY.value][str(node.name)] = '{}'
 
-        if hasattr(node, "loggable_items"):
-            self.graphviz_graph[PNLConstants.LOGGABLES.value][str(node.name)] = node.loggable_items
-        else:
-            self.graphviz_graph[PNLConstants.LOGGABLES.value][str(node.name)] = '{}'
+        # PsyNeuLink 0.21.1 raises KeyError here for any composition with projections. Without its
+        # loggables the node still shows; an error would drop everything defined after it.
+        try:
+            loggables = node.loggable_items if hasattr(node, "loggable_items") else {}
+        except Exception as e:
+            pnls_utils.logError(f"Could not read the loggable items of {node.name}: {e}")
+            loggables = {}
+        self.graphviz_graph[PNLConstants.LOGGABLES.value][str(node.name)] = loggables
 
 
     def get_em_nodes(self, em):
