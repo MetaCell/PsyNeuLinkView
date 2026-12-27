@@ -1,3 +1,5 @@
+// npm packages required here, in the preload or in anything they load must also be listed in
+// package/macos/build_app.sh: the packaged app contains only those.
 const fs = require("fs");
 const os = require("os");
 const _ = require('lodash');
@@ -400,7 +402,7 @@ async function checkDependenciesAndStartServer() {
           // Without this the startup spinner would run forever.
           win.webContents.send("fromRPC", {type: rpcMessages.BACKEND_ERROR, payload: {
             message: 'PsyNeuLink could not be started',
-            stack: 'The Python backend of the viewer stopped before it was ready. Details are in ' +
+            stack: 'The Python backend of the viewer stopped, or took too long to start. Details are in ' +
               'psyneulinkviewer.log in your home folder. If another copy of the viewer is open, ' +
               'quit it and try again.'
           }});
