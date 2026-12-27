@@ -1,0 +1,23 @@
+# Python environment bundled inside the macOS app (PsyNeuLinkViewer.app/Contents/Resources/python).
+# Built in CI with micromamba, packed with conda-pack. See package/macos/README.md.
+name: psyneulinkviewer
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pip
+  # Provides the `dot` binary that the graphviz Python package calls.
+  - graphviz
+  # Installed from conda-forge, not pip: the pip wheel links against an older libc++ and
+  # fails to load inside a conda env ("Symbol not found: __vector_base_common...").
+  - llvmlite=0.43
+  # psyneulink 0.15.3.0 needs packaging<25. Installing it with conda keeps pip from
+  # overwriting conda-managed files, which would stop conda-pack from packing the env.
+  - packaging<25
+  # From conda-forge: PyPI has no Intel macOS wheel for its current version, so pip would try to
+  # compile it, and a clean Mac has no compiler.
+  - argon2-cffi-bindings
+  - pip:
+      # Pinned to the version that was current at app release 0.0.8 (Jan 2025).
+      - psyneulink==0.15.3.0
+      - redbaron==0.9.2

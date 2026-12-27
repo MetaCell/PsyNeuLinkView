@@ -1,10 +1,15 @@
 import React from "react";
 import { Rnd } from "react-rnd";
 import { useSelector } from "react-redux";
-import { Box, LinearProgress, Paper } from "@mui/material";
+import { Box, LinearProgress, Paper, Typography } from "@mui/material";
+const appStates = require("../../../nodeConstants").appStates;
 
 export const Spinner = ({ getMenuItems }) => {
   const spinnerEnabled = useSelector((state) => state.general.spinnerEnabled);
+  const serverStatus = useSelector((state) => state.general.serverStatus);
+  // Until the Python backend reports in, say what is happening: starting it can take a while,
+  // especially on the first launch.
+  const starting = serverStatus !== appStates.SERVER_STARTED;
 
   return spinnerEnabled ? (
     <Rnd
@@ -30,10 +35,21 @@ export const Spinner = ({ getMenuItems }) => {
         }}
       >
         <Box
-          sx={{ position: "absolute", top: "50%", left: "25%", width: "50%" }}
+          sx={{ position: "absolute", top: "50%", left: "25%", width: "50%", textAlign: "center" }}
         >
           <LinearProgress />
-          <div style={{ position: "absolute", left: "40%" }}> Loading... </div>
+          {starting ? (
+            <>
+              <Typography sx={{ mt: 2, color: "#fff", fontWeight: 500 }}>
+                Starting PsyNeuLink…
+              </Typography>
+              <Typography variant="body2" sx={{ mt: 0.5, color: "rgba(255, 255, 255, 0.8)" }}>
+                The first time the viewer is opened this can take a few minutes; after that, about half a minute.
+              </Typography>
+            </>
+          ) : (
+            <Typography sx={{ mt: 2, color: "#fff" }}>Loading…</Typography>
+          )}
         </Box>
       </Paper>
     </Rnd>

@@ -28,7 +28,14 @@
   </head>
   <body>
     <noscript>You need to enable JavaScript to run this app.</noscript>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Startup splash, shown until the viewer's code replaces it. It is part of the main window
+           on purpose: closing a separate splash window made the app wait for the GPU process,
+           which froze it for 20-46 s on Macs without a GPU (GitHub's runners). -->
+      <div style="position: fixed; inset: 0; background: #f1f1f1; display: flex; align-items: center; justify-content: center;">
+        <img src="%PUBLIC_URL%/splash.gif" width="800" height="450" alt="" />
+      </div>
+    </div>
     <!--
       This HTML file is a template.
       If you open it directly in the browser, you will see an empty page.

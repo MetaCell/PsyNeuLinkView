@@ -11,6 +11,18 @@ const grpcClientFactory = (function(){
             return new services.ServeGraphClient('localhost:50051', grpc.credentials.createInsecure());
         }
 
+        // Start from a fresh connection, e.g. when the Python server is restarted on the same port
+        // (switching conda environment). The old connection may sit in reconnect back-off after
+        // its server died, and calls made on it then stall or fail.
+        this.reset = () => {
+            try {
+                this._client.close();
+            } catch (error) {
+                console.warn(error);
+            }
+            this._client = this.initClient();
+        }
+
         this.loadModel = (path, callback, errorCallback) => {
             const request = new messages.ModelPath();
             request.setPath(path);
@@ -33,14 +45,15 @@ const grpcClientFactory = (function(){
             });
         }
 
-        this.apiCall = (data, callback, errorCallback) => {
+        // callOptions: gRPC call options, e.g. { waitForReady: true, deadline: Date.now() + 60000 }
+        this.apiCall = (data, callback, errorCallback, callOptions = {}) => {
             const _json = {
                 'method': data.method,
                 'params': data.params,
             }
             const request = new messages.PNLJson();
             request.setGenericjson(JSON.stringify(_json));
-            this._client.pNLApi(request, (err, response) => {
+            this._client.pNLApi(request, new grpc.Metadata(), callOptions, (err, response) => {
                 if (err) {
                     if (errorCallback) {
                         errorCallback(err);

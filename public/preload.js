@@ -1,5 +1,9 @@
 const { ipcRenderer } = require("electron");
+const { logStage, logStalls } = require('../src/client/interfaces/utils');
+logStage('window', 'loading the viewer code');
 const interfaces = require('../src/client/interfaces/interfaces').interfaces;
+// Timers in a hidden window run less often; that isn't the window hanging.
+logStalls('window', () => document.hidden);
 
 // // Expose protected methods that allow the renderer process to use
 // // the ipcRenderer without exposing the entire object
@@ -70,4 +74,8 @@ window.api.receive = (channel, func) => {
     }
 }
 
+// Startup steps from the window's side, in the same log as the main process's.
+window.api.logStage = (message) => logStage('window', message);
+
 window.interfaces = interfaces;
+logStage('window', 'viewer code loaded');
