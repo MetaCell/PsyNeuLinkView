@@ -47,3 +47,58 @@ test('a PsyNeuLink 0.21 model draws three mechanisms and two links', () => {
     expect(graph.getNodes()).toHaveLength(4);
     expect(graph.getLinks()).toHaveLength(2);
 });
+
+/*
+ * The same for a composition inside another: outer: stim -> inner(hidden_in -> hidden_out) -> response.
+ * Fixture: the LoadModel response for test_models/working_tests/nested-composition-test.py with
+ * PsyNeuLink 0.21.1. Nested models get more layout-only parts: six rank subgraphs, two of them
+ * inside the nested composition, and ten invisible edges, some between the two compositions.
+ */
+const nested = () => JSON.parse(JSON.stringify(require('../resources/loadModel_pnl021_nested.json')));
+
+// Change the graph of the fixture's composition (each one is stored as a string).
+const withGraph = (change) => {
+    const response = nested();
+    const graph = JSON.parse(response[PNLClasses.COMPOSITION][0]);
+    change(graph);
+    response[PNLClasses.COMPOSITION][0] = JSON.stringify(graph);
+    return response;
+};
+
+const expectNestedModel = (instance) => {
+    const model = instance.getModel();
+    const parents = (items) => Object.fromEntries(asArray(items).map((item) => [item.getName(), item.getParent()?.getName()]));
+    expect(parents(model[PNLClasses.COMPOSITION])).toEqual({ inner: 'outer', outer: undefined });
+    expect(parents(model[PNLMechanisms.PROCESSING_MECH])).toEqual({
+        stim: 'outer', hidden_in: 'inner', hidden_out: 'inner', response: 'outer',
+    });
+    expect(names(model[PNLClasses.PROJECTION])).toEqual([
+        'link_hidden_in_to_hidden_out', 'link_hidden_out_to_response', 'link_stim_to_hidden_in',
+    ]);
+    // 2 compositions + 4 mechanisms
+    expect(instance.getMetaGraph().getNodes()).toHaveLength(6);
+    expect(instance.getMetaGraph().getLinks()).toHaveLength(3);
+};
+
+test('a PsyNeuLink 0.21 nested composition keeps its place and its nodes', () => {
+    expectNestedModel(loadResponse(nested()));
+});
+
+test('a rank subgraph without nodes is not taken for a composition', () => {
+    expectNestedModel(loadResponse(withGraph((graph) => { delete graph.objects[0].nodes; })));
+});
+
+test('an invisible edge with more than one style is not taken for a projection', () => {
+    expectNestedModel(loadResponse(withGraph((graph) => {
+        graph.edges.filter((edge) => edge.style === 'invis').forEach((edge) => { edge.style = 'dashed, invis'; });
+    })));
+});
+
+test('a nested composition that lists an unknown node still loads, with a warning', () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    expectNestedModel(loadResponse(withGraph((graph) => {
+        graph.objects.find((object) => object.name === 'cluster_inner').nodes.push(999);
+    })));
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/inner.*999/));
+    warn.mockRestore();
+});

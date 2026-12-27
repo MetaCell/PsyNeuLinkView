@@ -11,8 +11,15 @@ import { PNLLoggables } from "../../constants";
 
 // Graphviz subgraphs that only steer the layout (rank groups) rather than draw a nested
 // composition. Nested compositions are always clusters, which is what draws their box.
-function isLayoutOnlySubgraph(child: any): boolean {
-    return child?.nodes !== undefined && !String(child?.name ?? '').startsWith('cluster');
+// Graphviz lists a graph's subgraphs before its nodes and says how many there are.
+function isLayoutOnlySubgraph(child: any, graph: any): boolean {
+    const isSubgraph = child?._gvid < (graph?._subgraph_cnt ?? 0);
+    return isSubgraph && !/^cluster/i.test(child?.name ?? '');
+}
+
+// Invisible edges only steer the layout too. A style can be a list, e.g. "invis,dashed".
+function isInvisible(edge: any): boolean {
+    return String(edge?.style ?? '').split(',').some((style) => style.trim() === 'invis');
 }
 
 export default class ModelInterpreter {
@@ -193,7 +200,7 @@ export default class ModelInterpreter {
         // we iterate the objects and first identify all the mechanisms
         item.objects.forEach((child: any) => {
             let newChild = undefined;
-            if (isLayoutOnlySubgraph(child)) {
+            if (isLayoutOnlySubgraph(child, item)) {
                 // e.g. the rank=source / rank=sink groups newer PsyNeuLink versions add: not a composition
                 return;
             }
@@ -222,7 +229,7 @@ export default class ModelInterpreter {
         });
 
         (item.edges ?? []).forEach((edge: any) => {
-            if (edge?.style === 'invis') {
+            if (isInvisible(edge)) {
                 // invisible layout-only edges (newer PsyNeuLink versions), not projections
                 return;
             }
@@ -275,7 +282,12 @@ export default class ModelInterpreter {
         // Iterates nodes of the nested composition to fill the children map/array
         (item.nodes ?? []).forEach((id: any) => {
             let child = this.nodeIdsMap.get(id);
-            child?.setParent(newNode);
+            if (!child) {
+                // Not expected: probably a change in PsyNeuLink's graph that this code doesn't know.
+                console.warn(`Composition ${item?.label} lists node ${id}, which isn't in the graph`);
+                return;
+            }
+            child.setParent(newNode);
         });
 
         (item.edges ?? []).forEach((id: any) => {
