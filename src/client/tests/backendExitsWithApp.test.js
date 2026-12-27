@@ -62,11 +62,16 @@ afterEach(() => {
     fs.rmSync(home, { recursive: true, force: true });
 });
 
+// A Python that finds the fake module. Only the backend may find it: conda, which the handler also
+// calls, is Python too and can load `grpc`.
+const writePython = (file) => write(file,
+    `#!/bin/sh\nPYTHONPATH="${path.join(home, 'modules')}" PATH="${process.env.PATH}" exec python3 "$@"\n`);
+
 // Start `command` as the app, and wait until its backend is importing.
 const start = async (command, args, env = {}) => {
     let output = '';
     app = spawn(command, args, {
-        env: { ...process.env, HOME: home, PYTHONPATH: path.join(home, 'modules'), PYTHONDONTWRITEBYTECODE: '1', ...env },
+        env: { ...process.env, HOME: home, PYTHONDONTWRITEBYTECODE: '1', ...env },
         stdio: ['ignore', 'pipe', 'pipe'],
     });
     app.stdout.on('data', (data) => { output += data; });
@@ -79,11 +84,14 @@ const start = async (command, args, env = {}) => {
     backendPid = Number(match[1]);
 };
 
+// condaEnv = '': don't use a conda environment, whatever this machine has.
 const startApp = (env) => start(process.execPath, ['-e',
-    `require(${JSON.stringify(HANDLER)}).psyneulinkHandlerFactory.getInstance().runServer()`], env);
+    `const handler = require(${JSON.stringify(HANDLER)}).psyneulinkHandlerFactory.getInstance();
+    handler.condaEnv = '';
+    handler.runServer();`], env);
 
 test('the bundled Python exits when the app is killed', async () => {
-    write(path.join(home, 'python', 'bin', 'python3'), `#!/bin/sh\nPATH="${process.env.PATH}" exec python3 "$@"\n`);
+    writePython(path.join(home, 'python', 'bin', 'python3'));
     await startApp({ PSNLV_PYTHON_HOME: path.join(home, 'python') });
     expect(isRunning(backendPid)).toBe(true);
     process.kill(app.pid, 'SIGKILL');
@@ -91,8 +99,8 @@ test('the bundled Python exits when the app is killed', async () => {
 }, 20000);
 
 test('a Python started through the shell (conda environments) exits when the app is killed', async () => {
-    // No bundled Python and no conda: the handler runs plain `python`.
-    write(path.join(home, 'bin', 'python'), '#!/bin/sh\nexec python3 "$@"\n');
+    // No bundled Python and no conda environment: the handler runs plain `python`.
+    writePython(path.join(home, 'bin', 'python'));
     await startApp({ PATH: path.join(home, 'bin') + path.delimiter + process.env.PATH });
     expect(isRunning(backendPid)).toBe(true);
     process.kill(app.pid, 'SIGKILL');
@@ -100,6 +108,6 @@ test('a Python started through the shell (conda environments) exits when the app
 }, 20000);
 
 test('a backend started by hand keeps running without any input', async () => {
-    await start('python3', [SERVER]);   // its input is /dev/null, which ends immediately
+    await start('python3', [SERVER], { PYTHONPATH: path.join(home, 'modules') });   // its input is /dev/null, which ends immediately
     expect(await waitUntil(() => !isRunning(backendPid), 1500)).toBe(false);
 }, 20000);
