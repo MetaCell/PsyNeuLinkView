@@ -400,7 +400,7 @@ async function checkDependenciesAndStartServer() {
           // Without this the startup spinner would run forever.
           win.webContents.send("fromRPC", {type: rpcMessages.BACKEND_ERROR, payload: {
             message: 'PsyNeuLink could not be started',
-            stack: 'The Python backend of the viewer stopped before it was ready. Details are in ' +
+            stack: 'The Python backend of the viewer stopped, or took too long to start. Details are in ' +
               'psyneulinkviewer.log in your home folder. If another copy of the viewer is open, ' +
               'quit it and try again.'
           }});

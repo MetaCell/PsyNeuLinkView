@@ -74,6 +74,9 @@ const psyneulinkHandlerFactory = (function(){
         // this.serverProc = null;
         this.psyneulinkInstalled = false;
         this.environment = parseArguments(process.argv)['--mode'] || environments.PROD;
+        // How long the backend may take to start (ms) before the app gives up on it. A first launch
+        // took about 1 min in an Intel VM, and the smoke test allows 4 min on CI's slow Intel Macs.
+        this.startTimeout = 5 * 60 * 1000;
 
         this.usesBundledPython = () => {
             return Boolean(this.bundledPython) && !this.condaEnv;
@@ -234,8 +237,16 @@ const psyneulinkHandlerFactory = (function(){
                         this.serverProc = null;
                     }
                 });
-                proc.on('error', function (err) {
+                proc.on('error', (err) => {
                     logOutput(Date.now() + " ERROR: " + err + "\n", true);
+                    // No pid: it couldn't be launched (e.g. a damaged copy of the app), and then
+                    // 'exit' never comes.
+                    if (proc.pid === undefined) {
+                        serverExited = true;
+                        if (this.serverProc === proc) {
+                            this.serverProc = null;
+                        }
+                    }
                 });
                 // Read both outputs from the start. A pipe nobody reads fills up, and then the
                 // backend blocks on its next write (to stderr, warnings) and never starts.
@@ -256,6 +267,15 @@ const psyneulinkHandlerFactory = (function(){
                     if (serverExited) {
                         // e.g. port 50051 already in use, or the environment is broken
                         logOutput(Date.now() + " ERROR: Python RPC server stopped before it was ready\n", true);
+                        return false;
+                    }
+                    if (Date.now() - spawnedAt >= this.startTimeout) {
+                        logOutput(Date.now() + " ERROR: Python RPC server not ready after " +
+                            Math.round(this.startTimeout / 1000) + " s, stopping it\n", true);
+                        killServerProcess(proc);
+                        if (this.serverProc === proc) {
+                            this.serverProc = null;
+                        }
                         return false;
                     }
                     if (Date.now() - lastReport >= 30000) {
